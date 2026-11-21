@@ -1,36 +1,63 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CrediWise AI
 
-## Getting Started
+CrediWise AI is a credit-health planning application combining a Next.js dashboard with a Python agent service. The codebase includes credit metrics and scenario tools, Supabase authentication/data access, AI API routes, and a LangGraph workflow service.
 
-First, run the development server:
+## Repository components
+
+- **Web app:** Next.js 15, React 19, TypeScript, Tailwind CSS
+- **Data/auth:** Supabase client and server integrations
+- **AI routes:** Google GenAI package and an OpenRouter-backed API route
+- **Agent service:** FastAPI and LangGraph, with PostgreSQL-backed checkpoints and Supabase JWT authentication
+
+## Current product areas
+
+The UI contains onboarding, authentication, a credit dashboard, financial metrics, recommendations, loan readiness/eligibility, and scenario/simulator components. Credit-score utilities and the agent service provide additional analysis workflows. Availability of these flows depends on external Supabase, model-provider, and database configuration.
+
+## Run the web app
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Create a local `.env.local` using the variable names referenced in source:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+OPENROUTER_API_KEY=
+GEMINI_API_KEY=
+AGENT_SERVICE_URL=
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Configure only the providers used by the feature you are running. Never commit real credentials. The Supabase publishable key is intended for client use; protect privileged keys and enforce access through Supabase policies.
 
-## Learn More
+## Run the agent service
 
-To learn more about Next.js, take a look at the following resources:
+The service source is under `agent-service/`. Install its Python requirements and configure its environment, including `LANGGRAPH_DATABASE_URL` for PostgreSQL-backed LangGraph persistence and the Supabase settings required by the authentication/data-access modules.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+cd agent-service
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The service requires a reachable PostgreSQL database and compatible schema/configuration. Check the service code for the exact Supabase environment names before deployment.
 
-## Deploy on Vercel
+## Development
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm run lint
+npm run build
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Python tests are present in the repository for agent persistence/resume behavior. They require the matching database and service configuration; they have not been run as part of this documentation update.
+
+## Important limitations
+
+This project handles sensitive financial context. Treat generated guidance as educational planning support, not financial advice or a credit-bureau score. Validate calculations and provider error paths, document data retention, and secure Supabase row-level policies before using real user data. Several AI/data flows depend on external services and credentials.
+
+
