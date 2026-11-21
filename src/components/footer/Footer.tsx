@@ -54,15 +54,14 @@ export const Footer: React.FC = () => {
           <div className="col-span-2 md:col-span-1">
             <div className="flex items-center gap-2 mb-4">
               <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center text-white font-bold text-sm">
-                N
+                C
               </div>
               <span className="text-lg font-semibold text-white tracking-tight">
-                Nebula
+                CrediWise AI
               </span>
             </div>
             <p className="text-sm text-zinc-500 leading-relaxed max-w-xs">
-              The next generation platform for building intelligent
-              experiences.
+              AI-powered financial intelligence for the next generation.
             </p>
           </div>
 
@@ -91,7 +90,7 @@ export const Footer: React.FC = () => {
         {/* Bottom bar */}
         <div className="border-t border-white/[0.06] pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-xs text-zinc-600">
-            &copy; {new Date().getFullYear()} Nebula AI. All rights reserved.
+            &copy; {new Date().getFullYear()} CrediWise AI. All rights reserved.
           </p>
           <div className="flex items-center gap-6">
             <a href="#" className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors">

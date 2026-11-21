@@ -39,3 +39,28 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+dist/
+*.egg
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Binary/archive files
+*.zip
+
+# Audit / internal reports
+AUDIT_*.md
+
+# OS
+Thumbs.db

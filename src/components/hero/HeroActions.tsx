@@ -1,12 +1,33 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { useMagnetic } from "@/hooks/useMagnetic";
+import { useAuth } from "@/hooks/useAuth";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Loader2, Play } from "lucide-react";
 
 export const HeroActions: React.FC = () => {
-  const magnetic = useMagnetic();
+  const magnetic = useMagnetic<HTMLButtonElement>();
+  const { user } = useAuth();
+  const router = useRouter();
+  const [analyzing, setAnalyzing] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const handleAnalyzeClick = () => {
+    setAnalyzing(true);
+    if (user) {
+      router.push("/dashboard");
+    } else {
+      router.push("/signup");
+    }
+  };
+
+  const handleDemoClick = () => {
+    setDemoLoading(true);
+    router.push("/dashboard");
+  };
 
   return (
     <motion.div
@@ -32,6 +53,8 @@ export const HeroActions: React.FC = () => {
         }}
       >
         <Button
+          onClick={handleAnalyzeClick}
+          disabled={analyzing}
           ref={magnetic.ref}
           onMouseMove={magnetic.handleMouseMove}
           onMouseLeave={magnetic.handleMouseLeave}
@@ -52,11 +75,14 @@ export const HeroActions: React.FC = () => {
             premium-transition
             hover:scale-[1.03]
             hover:shadow-[0_0_60px_rgba(168,85,247,0.45)]
+            disabled:opacity-80
+            cursor-pointer
           "
         >
           {/* Light Sweep */}
           <span
             className="
+              pointer-events-none
               absolute
               inset-0
               -translate-x-full
@@ -69,8 +95,18 @@ export const HeroActions: React.FC = () => {
             "
           />
 
-          <span className="relative z-10">
-            Analyze My Credit
+          <span className="relative z-10 flex items-center gap-2">
+            {analyzing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Redirecting...</span>
+              </>
+            ) : (
+              <>
+                <span>Analyze My Credit</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+              </>
+            )}
           </span>
         </Button>
       </motion.div>
@@ -82,6 +118,8 @@ export const HeroActions: React.FC = () => {
         }}
       >
         <Button
+          onClick={handleDemoClick}
+          disabled={demoLoading}
           variant="outline"
           className="
             group
@@ -100,10 +138,13 @@ export const HeroActions: React.FC = () => {
             hover:border-white/20
             hover:-translate-y-1
             hover:shadow-[0_20px_50px_rgba(255,255,255,0.05)]
+            disabled:opacity-80
+            cursor-pointer
           "
         >
           <span
             className="
+              pointer-events-none
               absolute
               inset-0
               opacity-0
@@ -118,8 +159,18 @@ export const HeroActions: React.FC = () => {
             "
           />
 
-          <span className="relative z-10">
-            Start Demo
+          <span className="relative z-10 flex items-center gap-2">
+            {demoLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Loading Demo...</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current opacity-80" />
+                <span>Start Demo</span>
+              </>
+            )}
           </span>
         </Button>
       </motion.div>

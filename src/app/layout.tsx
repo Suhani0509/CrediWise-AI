@@ -3,8 +3,6 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 
 import { AppProviders } from "@/providers";
-import { Navbar } from "@/components/navbar";
-import { Footer } from "@/components/footer";
 import { NoiseOverlay } from "@/components/effects";
 
 const inter = Inter({
@@ -14,9 +12,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Nebula AI — The Next Generation AI Platform",
+  title: "CrediWise AI — AI Financial Operating System",
   description:
-    "Build, deploy, and scale intelligent applications with Nebula AI. The next generation platform for AI-powered experiences.",
+    "Analyze your credit profile, receive personalized AI guidance, simulate score improvements, and become loan-ready with CrediWise AI.",
 };
 
 export default function RootLayout({
@@ -38,19 +36,8 @@ export default function RootLayout({
         `}
       >
         <AppProviders>
-          {/* Global Effects */}
           <NoiseOverlay />
-
-          {/* Navigation */}
-          <Navbar />
-
-          {/* Main Content */}
-          <div className="relative z-10">
-            {children}
-          </div>
-
-          {/* Footer */}
-          <Footer />
+          <div className="relative z-10">{children}</div>
         </AppProviders>
       </body>
     </html>

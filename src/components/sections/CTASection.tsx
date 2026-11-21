@@ -25,8 +25,8 @@ export const CTASection: React.FC = () => {
           ?
         </h2>
         <p className="max-w-xl text-lg text-zinc-400 leading-relaxed">
-          Join thousands of developers and teams using Nebula AI to ship
-          intelligent products faster than ever before.
+          Join thousands of users improving their financial health with CrediWise AI —
+          the AI-powered credit operating system.
         </p>
         <div className="flex flex-col sm:flex-row gap-4">
           <Button className="h-14 rounded-full px-10 bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:scale-105 transition-all duration-300 shadow-[0_0_40px_rgba(168,85,247,0.4)]">

@@ -11,6 +11,7 @@
     "strict": true,
     "noEmit": true,
     "esModuleInterop": true,
+    "baseUrl": ".",
     "module": "esnext",
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
@@ -24,7 +25,26 @@
     ],
     "paths": {
       "@/*": [
-        "./src/*"
+        "src/*"
+      ],
+      "@/services/*": [
+        "src/services/*",
+        "services/*"
+      ],
+      "@/agents/*": [
+        "agents/*"
+      ],
+      "@/types/*": [
+        "types/*"
+      ],
+      "@/database/*": [
+        "database/*"
+      ],
+      "@/schemas/*": [
+        "schemas/*"
+      ],
+      "@/prompts/*": [
+        "prompts/*"
       ]
     }
   },

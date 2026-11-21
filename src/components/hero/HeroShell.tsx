@@ -52,9 +52,9 @@ export const HeroShell = () => {
 
           {/* Hero Content */}
           <div className="relative z-30 max-w-5xl mx-auto flex flex-col items-center gap-8">
-            <HeroBadge label="Introducing Nebula AI v1.0" />
+            <HeroBadge label="AI Financial Operating System" />
             <HeroHeading />
-            <HeroSubtitle text="Analyze your credit profile, receive personalized AI guidance, simulate score improvements, and become loan-ready with confidence." / />
+            <HeroSubtitle text="Redefining credit building and financial intelligence with deep-learning predictions, automated alerts, and personalized CIBIL strategies." />
             <HeroActions />
           </div>
 
