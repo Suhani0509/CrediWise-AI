@@ -139,7 +139,9 @@ export function DashboardGrid({
     if (agentStatus === "offline")
       return {
         icon: <WifiOff size={14} className="text-zinc-500" />,
-        text: "AI Agent offline — showing local analysis. Start the agent service to enable full AI.",
+        text: agentError
+          ? `Agent error: ${agentError}`
+          : "AI Agent offline — showing local analysis. Start the agent service to enable full AI.",
         color: "border-white/10 bg-white/[0.02]",
         textColor: "text-zinc-500",
       };
