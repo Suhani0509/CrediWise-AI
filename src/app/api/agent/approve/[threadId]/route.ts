@@ -51,12 +51,13 @@ export async function POST(
 
     const data = await response.json();
     return NextResponse.json(data);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error communicating with agent approve endpoint:", error);
+    const message = error instanceof Error ? error.message : "Connection refused";
     return NextResponse.json(
       {
         error: "Agent microservice unavailable",
-        details: error?.message || "Connection refused",
+        details: message,
       },
       { status: 503 }
     );

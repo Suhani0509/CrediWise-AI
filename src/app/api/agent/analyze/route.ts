@@ -45,12 +45,13 @@ export async function POST(req: Request) {
 
     const data = await response.json();
     return NextResponse.json(data);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error communicating with Python agent service:", error);
+    const message = error instanceof Error ? error.message : "Connection refused";
     return NextResponse.json(
       {
         error: "Python agent microservice unavailable",
-        details: error?.message || "Connection refused",
+        details: message,
       },
       { status: 503 }
     );

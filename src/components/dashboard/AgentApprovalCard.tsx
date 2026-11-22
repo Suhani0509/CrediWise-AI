@@ -96,8 +96,8 @@ export function AgentApprovalCard({
       setResults(execResults);
       setState("approved");
       onApproved(execResults);
-    } catch (err: any) {
-      setErrorMsg(err.message || "Approval failed");
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Approval failed");
       setState("error");
     }
   }
@@ -118,8 +118,8 @@ export function AgentApprovalCard({
 
       setState("rejected");
       onRejected();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Rejection failed");
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Rejection failed");
       setState("error");
     }
   }

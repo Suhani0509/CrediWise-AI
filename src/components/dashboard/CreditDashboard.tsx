@@ -88,9 +88,10 @@ export function CreditDashboard() {
       } else {
         setAgentStatus("complete");
       }
-    } catch (err: any) {
-      console.warn("[CreditDashboard] Agent offline or failed:", err.message);
-      setAgentError(err.message || "Agent unavailable");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Agent unavailable";
+      console.warn("[CreditDashboard] Agent offline or failed:", message);
+      setAgentError(message);
       setAgentStatus("offline");
     }
   }, []);
