@@ -50,6 +50,13 @@ interface DashboardGridProps {
   onRetryAgent: () => void;
 }
 
+function sanitizeErrorMessage(msg: string): string {
+  return msg
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+    .replace(/eyJ[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+/g, "[TOKEN_REDACTED]")
+    .replace(/(?:api[_-]?key|secret|password|access_token|refresh_token)\s*[:=]\s*[^\s,]+/gi, "$1: [REDACTED]");
+}
+
 export function DashboardGrid({
   dashboard,
   agentStatus,
@@ -140,7 +147,7 @@ export function DashboardGrid({
       return {
         icon: <WifiOff size={14} className="text-zinc-500" />,
         text: agentError
-          ? `Agent error: ${agentError}`
+          ? `Agent error: ${sanitizeErrorMessage(agentError)}`
           : "AI Agent offline — showing local analysis. Start the agent service to enable full AI.",
         color: "border-white/10 bg-white/[0.02]",
         textColor: "text-zinc-500",
