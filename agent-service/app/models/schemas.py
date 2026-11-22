@@ -266,6 +266,7 @@ class AnalyzeResponse(BaseModel):
     data_freshness: str = "fresh"
     missing_fields: List[str] = Field(default_factory=list)
     pending_approval_count: int = 0
+    pending_actions: List[Dict[str, Any]] = Field(default_factory=list)
     saved_to_db: bool = False
     error: Optional[str] = None
 

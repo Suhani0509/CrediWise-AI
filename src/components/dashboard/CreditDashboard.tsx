@@ -77,6 +77,25 @@ export function CreditDashboard() {
         throw new Error(data.error);
       }
 
+      // If there are pending approvals but pending_actions is missing, fetch from plan endpoint
+      if (
+        data.pending_approval_count > 0 &&
+        (!data.pending_actions || data.pending_actions.length === 0) &&
+        data.thread_id
+      ) {
+        try {
+          const planRes = await fetch(`/api/agent/plan/${data.thread_id}`);
+          if (planRes.ok) {
+            const planData = await planRes.json();
+            if (planData.pending_actions && planData.pending_actions.length > 0) {
+              data.pending_actions = planData.pending_actions;
+            }
+          }
+        } catch (planErr) {
+          console.warn("[CreditDashboard] Could not fetch plan details:", planErr);
+        }
+      }
+
       setAgentResult(data);
 
       if (

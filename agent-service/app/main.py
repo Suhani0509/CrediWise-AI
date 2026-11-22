@@ -190,6 +190,7 @@ def analyze(
             recommendations=llm_output.recommendations if llm_output else [],
             weekly_plan=llm_output.weekly_plan if llm_output else [],
             pending_approval_count=pending_count,
+            pending_actions=unapproved,
             ai_summary=(
                 f"{pending_count} action(s) require your approval before the agent can proceed. "
                 "Use POST /agent/approve/{thread_id} to continue."
@@ -277,6 +278,7 @@ def analyze(
         data_freshness=freshness,
         missing_fields=final_state.get("missing_fields", []),
         pending_approval_count=pending_count,
+        pending_actions=unapproved,
         saved_to_db=final_state.get("saved_to_db", False),
     )
 

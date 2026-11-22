@@ -83,6 +83,16 @@ export function DashboardGrid({
   const effectiveCibil = agentResult?.estimated_cibil_score ?? dashboard.cibilScore;
   const potentialCibil = Math.min(900, effectiveCibil + 45);
 
+  const handleOpenRoadmap = () => {
+    setActiveTab("ai");
+    setTimeout(() => {
+      const target = document.getElementById("ai-roadmap-module");
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 50);
+  };
+
   const getScoreStatus = (score: number) => {
     if (score >= 780) return { label: "Excellent", color: "#10B981", bg: "rgba(16, 185, 129, 0.12)", border: "rgba(16, 185, 129, 0.25)" };
     if (score >= 700) return { label: "Good Standing", color: "#3B82F6", bg: "rgba(59, 130, 246, 0.12)", border: "rgba(59, 130, 246, 0.25)" };
@@ -106,7 +116,12 @@ export function DashboardGrid({
   const threadId = agentResult?.thread_id || "";
 
   const tabs = [
-    { id: "ai", label: "AI Financial Strategist", icon: Sparkles, count: "Key Insights" },
+    {
+      id: "ai",
+      label: "AI Financial Strategist",
+      icon: Sparkles,
+      count: pendingActions.length > 0 ? `${pendingActions.length} Action Required` : "Key Insights",
+    },
     { id: "loans", label: "Forecast & Loan Eligibility", icon: TrendingUp, count: "3 Loans" },
     { id: "metrics", label: "5 Credit Health Factors", icon: SlidersHorizontal, count: "Live Data" },
     { id: "goals", label: "EMIs & Weekly Action Items", icon: Calendar, count: "Active" },
@@ -181,6 +196,14 @@ export function DashboardGrid({
                   Retry
                 </button>
               )}
+              {agentStatus === "awaiting_approval" && (
+                <button
+                  onClick={handleOpenRoadmap}
+                  className="ml-auto text-[11px] text-amber-300 hover:text-amber-200 font-bold underline cursor-pointer whitespace-nowrap"
+                >
+                  Review &amp; Approve →
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -211,12 +234,14 @@ export function DashboardGrid({
           {agentStatus === "awaiting_approval" &&
             pendingActions.length > 0 &&
             threadId && (
-              <AgentApprovalCard
-                threadId={threadId}
-                pendingActions={pendingActions}
-                onApproved={onApproved}
-                onRejected={onRejected}
-              />
+              <div id="agent-approval-section">
+                <AgentApprovalCard
+                  threadId={threadId}
+                  pendingActions={pendingActions}
+                  onApproved={onApproved}
+                  onRejected={onRejected}
+                />
+              </div>
             )}
         </AnimatePresence>
 
@@ -460,7 +485,7 @@ export function DashboardGrid({
 
               <div className="mt-5 pt-4 border-t border-white/[0.06]">
                 <button
-                  onClick={() => setActiveTab("ai")}
+                  onClick={handleOpenRoadmap}
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-semibold text-xs transition-all shadow-md shadow-violet-500/20 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles size={14} />
@@ -517,7 +542,7 @@ export function DashboardGrid({
         </div>
 
         {/* ─── SECTION 3: TABBED CONTENT PANELS ─── */}
-        <div className="w-full">
+        <div className="w-full" id="ai-roadmap-module">
           {/* TAB 1: AI STRATEGIST */}
           {(activeTab === "ai" || activeTab === "all") && (
             <div className="mb-8">
@@ -526,6 +551,20 @@ export function DashboardGrid({
                   Module 1: AI Financial Strategist
                 </h3>
               )}
+
+              {/* Pending Action Approval Card inside the Roadmap */}
+              {agentStatus === "awaiting_approval" &&
+                pendingActions.length > 0 &&
+                threadId && (
+                  <div className="mb-6">
+                    <AgentApprovalCard
+                      threadId={threadId}
+                      pendingActions={pendingActions}
+                      onApproved={onApproved}
+                      onRejected={onRejected}
+                    />
+                  </div>
+                )}
               {/* Show agent weekly plan / precautions if available */}
               {agentResult?.weekly_plan?.length ? (
                 <div className="mb-4 p-5 rounded-2xl border border-violet-500/20 bg-violet-500/[0.03]">
