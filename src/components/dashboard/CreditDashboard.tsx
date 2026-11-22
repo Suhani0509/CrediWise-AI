@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 
 import { DashboardHeader } from "./DashboardHeader";
 import { DashboardGrid } from "./DashboardGrid";
@@ -11,30 +11,120 @@ import {
   getDashboardData,
   type DashboardData,
 } from "@/services/dashboard/dashboard";
+import type { PendingAction, ExecutionResult } from "./AgentApprovalCard";
+
+// Shape of the agent response from /api/agent/analyze
+export interface AgentAnalysisResult {
+  success: boolean;
+  thread_id: string;
+  user_id: string;
+  task_type: string;
+  estimated_cibil_score: number;
+  health_score: number;
+  loan_readiness: number;
+  utilization: number;
+  recommendations: string[];
+  weekly_plan: string[];
+  priorities: string[];
+  precautions: string[];
+  ai_summary: string;
+  pending_approval_count: number;
+  pending_actions?: PendingAction[];
+  saved_to_db: boolean;
+  data_freshness: string;
+  missing_fields: string[];
+  error?: string;
+}
+
+type AgentStatus =
+  | "idle"
+  | "analyzing"
+  | "awaiting_approval"
+  | "executing"
+  | "complete"
+  | "offline";
 
 export function CreditDashboard() {
   const router = useRouter();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Agent state
+  const [agentStatus, setAgentStatus] = useState<AgentStatus>("idle");
+  const [agentResult, setAgentResult] = useState<AgentAnalysisResult | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [executionResults, setExecutionResults] = useState<ExecutionResult[]>([]);
+
+  // Run agent analysis
+  const runAgentAnalysis = useCallback(async () => {
+    setAgentStatus("analyzing");
+    setAgentError(null);
+    try {
+      const res = await fetch("/api/agent/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || `Agent returned ${res.status}`);
+      }
+
+      const data: AgentAnalysisResult = await res.json();
+
+      if (!data.success && data.error) {
+        throw new Error(data.error);
+      }
+
+      setAgentResult(data);
+
+      if (
+        data.pending_approval_count > 0 &&
+        data.pending_actions &&
+        data.pending_actions.length > 0
+      ) {
+        setAgentStatus("awaiting_approval");
+      } else {
+        setAgentStatus("complete");
+      }
+    } catch (err: any) {
+      console.warn("[CreditDashboard] Agent offline or failed:", err.message);
+      setAgentError(err.message || "Agent unavailable");
+      setAgentStatus("offline");
+    }
+  }, []);
+
+  // Callbacks for AgentApprovalCard
+  const handleApproved = useCallback((results: ExecutionResult[]) => {
+    setExecutionResults(results);
+    setAgentStatus("complete");
+  }, []);
+
+  const handleRejected = useCallback(() => {
+    setAgentStatus("complete");
+  }, []);
+
   useEffect(() => {
     async function loadDashboard() {
       // 1. Check if user has provided required financial data
       const profile = await getProfile();
       if (!profile || !profile.onboarding_completed) {
-        // Required data not yet filled! Redirect to onboarding first
         router.push("/onboarding");
         return;
       }
 
-      // 2. Load dashboard data
+      // 2. Load local dashboard data (fast, always works)
       const data = await getDashboardData();
       setDashboard(data);
       setLoading(false);
+
+      // 3. Fire agent analysis in background (non-blocking)
+      runAgentAnalysis();
     }
 
     loadDashboard();
-  }, [router]);
+  }, [router, runAgentAnalysis]);
 
   if (loading) {
     return (
@@ -89,7 +179,16 @@ export function CreditDashboard() {
             trend={dashboard.trend}
           />
 
-          <DashboardGrid dashboard={dashboard} />
+          <DashboardGrid
+            dashboard={dashboard}
+            agentStatus={agentStatus}
+            agentResult={agentResult}
+            agentError={agentError}
+            executionResults={executionResults}
+            onApproved={handleApproved}
+            onRejected={handleRejected}
+            onRetryAgent={runAgentAnalysis}
+          />
         </div>
 
         <footer className="relative z-10 border-t border-white/[0.04] px-8 py-8 mt-12 bg-white/[0.01]">

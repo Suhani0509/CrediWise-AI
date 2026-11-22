@@ -8,11 +8,13 @@ import { EMIReminderCard } from "./EMIReminderCard";
 import { FinancialMetricsCard } from "./FinancialMetricsCard";
 import { WeeklyGoalsCard } from "./WeeklyGoalsCard";
 import { DashboardCard } from "./DashboardCard";
+import { AgentApprovalCard } from "./AgentApprovalCard";
+import type { PendingAction, ExecutionResult } from "./AgentApprovalCard";
+import type { AgentAnalysisResult } from "./CreditDashboard";
 import {
   TrendingUp,
   Sparkles,
   FileText,
-  CreditCard,
   AlertTriangle,
   Clock,
   CheckCircle,
@@ -21,20 +23,46 @@ import {
   SlidersHorizontal,
   ShieldCheck,
   Calendar,
+  Loader2,
+  WifiOff,
+  Bot,
 } from "lucide-react";
 import type { DashboardData } from "@/services/dashboard/dashboard";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 
+type AgentStatus =
+  | "idle"
+  | "analyzing"
+  | "awaiting_approval"
+  | "executing"
+  | "complete"
+  | "offline";
+
 interface DashboardGridProps {
   dashboard: DashboardData;
+  agentStatus: AgentStatus;
+  agentResult: AgentAnalysisResult | null;
+  agentError: string | null;
+  executionResults: ExecutionResult[];
+  onApproved: (results: ExecutionResult[]) => void;
+  onRejected: () => void;
+  onRetryAgent: () => void;
 }
 
-export function DashboardGrid({ dashboard }: DashboardGridProps) {
+export function DashboardGrid({
+  dashboard,
+  agentStatus,
+  agentResult,
+  agentError,
+  executionResults,
+  onApproved,
+  onRejected,
+  onRetryAgent,
+}: DashboardGridProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"ai" | "loans" | "metrics" | "goals" | "all">("ai");
 
-  // Helper to determine greeting based on time of day
   const getGreeting = () => {
     const hours = new Date().getHours();
     if (hours < 12) return "Good Morning";
@@ -45,7 +73,6 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
   const greeting = getGreeting();
   const potentialCibil = Math.min(900, dashboard.cibilScore + 45);
 
-  // Score status descriptor
   const getScoreStatus = (score: number) => {
     if (score >= 780) return { label: "Excellent", color: "#10B981", bg: "rgba(16, 185, 129, 0.12)", border: "rgba(16, 185, 129, 0.25)" };
     if (score >= 700) return { label: "Good Standing", color: "#3B82F6", bg: "rgba(59, 130, 246, 0.12)", border: "rgba(59, 130, 246, 0.25)" };
@@ -55,6 +82,19 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
 
   const scoreStatus = getScoreStatus(dashboard.cibilScore);
 
+  // Use agent recommendations if available, else fallback to local
+  const recommendations =
+    agentResult?.recommendations?.length
+      ? agentResult.recommendations
+      : dashboard.recommendations;
+
+  // Pending actions from agent
+  const pendingActions: PendingAction[] =
+    agentResult?.pending_actions?.length
+      ? agentResult.pending_actions
+      : [];
+  const threadId = agentResult?.thread_id || "";
+
   const tabs = [
     { id: "ai", label: "AI Financial Strategist", icon: Sparkles, count: "Key Insights" },
     { id: "loans", label: "Forecast & Loan Eligibility", icon: TrendingUp, count: "3 Loans" },
@@ -63,13 +103,114 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
     { id: "all", label: "View All Modules", icon: FileText },
   ] as const;
 
+  // Agent status banner config
+  const agentBanner = (() => {
+    if (agentStatus === "analyzing")
+      return {
+        icon: <Loader2 size={14} className="text-violet-400 animate-spin" />,
+        text: "AI Agent is analyzing your financial profile...",
+        color: "border-violet-500/30 bg-violet-500/5",
+        textColor: "text-violet-300",
+      };
+    if (agentStatus === "awaiting_approval")
+      return {
+        icon: <ShieldCheck size={14} className="text-amber-400" />,
+        text: `Analysis complete · ${agentResult?.pending_approval_count ?? pendingActions.length} action${(agentResult?.pending_approval_count ?? 0) !== 1 ? "s" : ""} pending your approval`,
+        color: "border-amber-500/30 bg-amber-500/5",
+        textColor: "text-amber-300",
+      };
+    if (agentStatus === "complete" && executionResults.length > 0)
+      return {
+        icon: <CheckCircle size={14} className="text-emerald-400" />,
+        text: `${executionResults.length} action${executionResults.length !== 1 ? "s" : ""} executed successfully · Dashboard updated`,
+        color: "border-emerald-500/30 bg-emerald-500/5",
+        textColor: "text-emerald-300",
+      };
+    if (agentStatus === "complete" && agentResult)
+      return {
+        icon: <CheckCircle size={14} className="text-emerald-400" />,
+        text: "AI analysis complete · Personalized recommendations loaded",
+        color: "border-emerald-500/30 bg-emerald-500/5",
+        textColor: "text-emerald-300",
+      };
+    if (agentStatus === "offline")
+      return {
+        icon: <WifiOff size={14} className="text-zinc-500" />,
+        text: "AI Agent offline — showing local analysis. Start the agent service to enable full AI.",
+        color: "border-white/10 bg-white/[0.02]",
+        textColor: "text-zinc-500",
+      };
+    return null;
+  })();
+
   return (
     <section className="relative w-full max-w-[1400px] mx-auto px-4 sm:px-8 py-8 pb-20">
       <div className="flex flex-col gap-8 w-full">
 
-        {/* ─── SECTION 1: HERO CREDIT OVERVIEW (Spacious, Clear, Human-Friendly) ─── */}
+        {/* ─── AGENT STATUS BANNER ─── */}
+        <AnimatePresence>
+          {agentBanner && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.3 }}
+              className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${agentBanner.color}`}
+            >
+              {agentBanner.icon}
+              <span className={`text-xs font-semibold ${agentBanner.textColor}`}>
+                {agentBanner.text}
+              </span>
+              {agentStatus === "offline" && (
+                <button
+                  onClick={onRetryAgent}
+                  className="ml-auto text-[11px] text-violet-400 hover:text-violet-300 font-semibold underline cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ─── AGENT AI SUMMARY (shown when available) ─── */}
+        <AnimatePresence>
+          {agentResult?.ai_summary && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35 }}
+              className="relative px-5 py-4 rounded-2xl border border-violet-500/25 bg-violet-500/5 backdrop-blur"
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <Bot size={16} className="text-violet-400" />
+                <span className="text-xs font-bold text-violet-300 uppercase tracking-wider">
+                  AI Agent Summary
+                </span>
+              </div>
+              <p className="text-sm text-zinc-300 leading-relaxed">{agentResult.ai_summary}</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ─── AGENT APPROVAL CARD (shown only when pending actions exist) ─── */}
+        <AnimatePresence>
+          {agentStatus === "awaiting_approval" &&
+            pendingActions.length > 0 &&
+            threadId && (
+              <AgentApprovalCard
+                threadId={threadId}
+                pendingActions={pendingActions}
+                onApproved={onApproved}
+                onRejected={onRejected}
+              />
+            )}
+        </AnimatePresence>
+
+        {/* ─── SECTION 1: HERO CREDIT OVERVIEW ─── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          
+
           {/* Main Score & User Welcome (7 Cols) */}
           <div className="lg:col-span-7">
             <DashboardCard className="p-6 sm:p-8 h-full flex flex-col justify-between relative overflow-hidden" glowColor="purple">
@@ -104,7 +245,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                 </div>
               </div>
 
-              {/* Big Score Stats Showcase */}
+              {/* Big Score Stats */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 my-6 items-center">
                 {/* Score Dial */}
                 <div className="sm:col-span-2 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
@@ -114,7 +255,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                     </span>
                     <div className="flex items-baseline gap-2 mt-1">
                       <span className="text-4xl sm:text-5xl font-black text-white tracking-tight font-heading">
-                        {dashboard.cibilScore}
+                        {agentResult?.estimated_cibil_score ?? dashboard.cibilScore}
                       </span>
                       <span className="text-xs text-zinc-500 font-semibold">/ 900</span>
                     </div>
@@ -136,7 +277,6 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                     </div>
                   </div>
 
-                  {/* Range Meter */}
                   <div className="hidden sm:flex flex-col items-end text-right">
                     <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
                       90-Day Potential
@@ -158,12 +298,12 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                       Health Index
                     </span>
                     <div className="text-3xl font-black text-white mt-1">
-                      {dashboard.healthScore}
+                      {agentResult?.health_score ?? dashboard.healthScore}
                       <span className="text-xs text-zinc-400 font-bold ml-1">/100</span>
                     </div>
                   </div>
                   <p className="text-xs text-zinc-400 mt-2">
-                    {dashboard.healthScore >= 75
+                    {(agentResult?.health_score ?? dashboard.healthScore) >= 75
                       ? "Healthy credit standing. Low default probability."
                       : "Moderate risk. High potential for quick improvement."}
                   </p>
@@ -176,11 +316,11 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
                     Card Utilization
                   </span>
-                  <span className={`text-base font-bold block mt-0.5 ${dashboard.utilization > 30 ? "text-amber-400" : "text-emerald-400"}`}>
-                    {dashboard.utilization}%
+                  <span className={`text-base font-bold block mt-0.5 ${(agentResult?.utilization ?? dashboard.utilization) > 30 ? "text-amber-400" : "text-emerald-400"}`}>
+                    {agentResult?.utilization ?? dashboard.utilization}%
                   </span>
                   <span className="text-[10px] text-zinc-500 block">
-                    {dashboard.utilization > 30 ? "Target <30%" : "Optimal"}
+                    {(agentResult?.utilization ?? dashboard.utilization) > 30 ? "Target <30%" : "Optimal"}
                   </span>
                 </div>
 
@@ -223,7 +363,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
             </DashboardCard>
           </div>
 
-          {/* Critical Tasks & Today's Focus (5 Cols) */}
+          {/* Today's Focus (5 Cols) */}
           <div className="lg:col-span-5">
             <DashboardCard className="p-6 sm:p-8 h-full flex flex-col justify-between" glowColor="pink">
               <div>
@@ -234,7 +374,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                     </div>
                     <div>
                       <h3 className="text-base font-bold text-white">
-                        Today&apos;s Focus & Alerts
+                        Today&apos;s Focus &amp; Alerts
                       </h3>
                       <p className="text-xs text-zinc-400">
                         Critical items needing your immediate attention
@@ -246,7 +386,6 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                   </span>
                 </div>
 
-                {/* Spacious Alert Cards */}
                 <div className="space-y-3 mt-4">
                   {/* Alert 1: Utilization */}
                   <div className={`p-3.5 rounded-xl border flex items-start gap-3 ${dashboard.utilization > 30 ? "bg-amber-500/[0.04] border-amber-500/20" : "bg-emerald-500/[0.04] border-emerald-500/20"}`}>
@@ -256,7 +395,10 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                         {dashboard.utilization > 30 ? "Credit Card Utilization Elevated" : "Utilization In Optimal Range"}
                       </p>
                       <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                        Currently at <strong className="text-white">{dashboard.utilization}%</strong>. {dashboard.utilization > 30 ? "Reducing this below 30% has the single largest positive impact on your score." : "Maintaining balance under 30% keeps your score in the top tier."}
+                        Currently at <strong className="text-white">{agentResult?.utilization ?? dashboard.utilization}%</strong>.{" "}
+                        {dashboard.utilization > 30
+                          ? "Reducing this below 30% has the single largest positive impact on your score."
+                          : "Maintaining balance under 30% keeps your score in the top tier."}
                       </p>
                     </div>
                   </div>
@@ -276,18 +418,31 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                     </div>
                   </div>
 
-                  {/* Alert 3: Recommendation */}
+                  {/* Alert 3: AI Recommendation (from agent if available) */}
                   <div className="p-3.5 rounded-xl border border-violet-500/20 bg-violet-500/[0.03] flex items-start gap-3">
                     <div className="w-2 h-2 rounded-full mt-1.5 shrink-0 bg-violet-400" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-white">
-                        AI Recommended Next Step
+                        {agentResult ? "AI Agent Recommended Next Step" : "AI Recommended Next Step"}
                       </p>
                       <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed">
-                        {dashboard.recommendations[0]}
+                        {recommendations[0] || "Loading AI recommendations..."}
                       </p>
                     </div>
                   </div>
+
+                  {/* Alert 4: Agent Priority (shown if agent returned priorities) */}
+                  {agentResult?.priorities?.length ? (
+                    <div className="p-3.5 rounded-xl border border-fuchsia-500/20 bg-fuchsia-500/[0.03] flex items-start gap-3">
+                      <div className="w-2 h-2 rounded-full mt-1.5 shrink-0 bg-fuchsia-400" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-white">Top Priority (Agent)</p>
+                        <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed">
+                          {agentResult.priorities[0]}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -304,12 +459,12 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
           </div>
         </div>
 
-        {/* ─── SECTION 2: INTUITIVE MODULE TABS (Solves the "too many things squeezed" issue) ─── */}
+        {/* ─── SECTION 2: MODULE TABS ─── */}
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-bold text-white">
-                Detailed Analysis & Strategy
+                Detailed Analysis &amp; Strategy
               </h2>
               <span className="text-xs text-zinc-400">
                 (Click any category to explore without clutter)
@@ -349,7 +504,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
           </div>
         </div>
 
-        {/* ─── SECTION 3: TABBED CONTENT PANELS (Spacious, Clear, Full Width) ─── */}
+        {/* ─── SECTION 3: TABBED CONTENT PANELS ─── */}
         <div className="w-full">
           {/* TAB 1: AI STRATEGIST */}
           {(activeTab === "ai" || activeTab === "all") && (
@@ -359,6 +514,45 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                   Module 1: AI Financial Strategist
                 </h3>
               )}
+              {/* Show agent weekly plan / precautions if available */}
+              {agentResult?.weekly_plan?.length ? (
+                <div className="mb-4 p-5 rounded-2xl border border-violet-500/20 bg-violet-500/[0.03]">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Bot size={15} className="text-violet-400" />
+                    <span className="text-xs font-bold text-violet-300 uppercase tracking-wider">
+                      AI Agent — Weekly Action Plan
+                    </span>
+                  </div>
+                  <ul className="space-y-2">
+                    {agentResult.weekly_plan.map((step, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-zinc-300">
+                        <span className="w-5 h-5 rounded-full bg-violet-500/20 text-violet-400 flex items-center justify-center font-bold shrink-0 text-[10px]">
+                          {i + 1}
+                        </span>
+                        {step}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {agentResult?.precautions?.length ? (
+                <div className="mb-4 p-5 rounded-2xl border border-amber-500/20 bg-amber-500/[0.03]">
+                  <div className="flex items-center gap-2 mb-3">
+                    <AlertTriangle size={15} className="text-amber-400" />
+                    <span className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                      AI Agent — Risk Precautions
+                    </span>
+                  </div>
+                  <ul className="space-y-2">
+                    {agentResult.precautions.map((p, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-zinc-300">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
+                        {p}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <AICoachCard dashboard={dashboard} delay={0.05} />
             </div>
           )}
@@ -368,21 +562,21 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
             <div className="mb-8">
               {activeTab === "all" && (
                 <h3 className="text-sm font-bold text-zinc-400 uppercase tracking-wider mb-3">
-                  Module 2: Score Trajectory & Loan Eligibility
+                  Module 2: Score Trajectory &amp; Loan Eligibility
                 </h3>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
                 <PredictionCard
-                  currentScore={dashboard.cibilScore}
+                  currentScore={agentResult?.estimated_cibil_score ?? dashboard.cibilScore}
                   potentialScore={potentialCibil}
                   delay={0.1}
                 />
                 <LoanReadinessCard
-                  loanReadiness={dashboard.loanReadiness}
+                  loanReadiness={agentResult?.loan_readiness ?? dashboard.loanReadiness}
                   monthlyIncome={dashboard.monthlyIncome}
                   activeLoans={dashboard.activeLoans}
-                  healthScore={dashboard.healthScore}
-                  utilization={dashboard.utilization}
+                  healthScore={agentResult?.health_score ?? dashboard.healthScore}
+                  utilization={agentResult?.utilization ?? dashboard.utilization}
                   delay={0.15}
                 />
               </div>
@@ -398,7 +592,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                 </h3>
               )}
               <FinancialMetricsCard
-                utilization={dashboard.utilization}
+                utilization={agentResult?.utilization ?? dashboard.utilization}
                 debtRatio={dashboard.metrics.debtRatio}
                 enquiries={dashboard.metrics.enquiries}
                 paymentHistory={dashboard.metrics.paymentHistory}
@@ -413,7 +607,7 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
             <div className="mb-8">
               {activeTab === "all" && (
                 <h3 className="text-sm font-bold text-zinc-400 uppercase tracking-wider mb-3">
-                  Module 4: Repayment Schedule & Weekly Habits
+                  Module 4: Repayment Schedule &amp; Weekly Habits
                 </h3>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
@@ -422,8 +616,12 @@ export function DashboardGrid({ dashboard }: DashboardGridProps) {
                   delay={0.25}
                 />
                 <WeeklyGoalsCard
-                  goals={dashboard.weeklyGoals}
-                  healthScore={dashboard.healthScore}
+                  goals={
+                    agentResult?.weekly_plan?.length
+                      ? agentResult.weekly_plan
+                      : dashboard.weeklyGoals
+                  }
+                  healthScore={agentResult?.health_score ?? dashboard.healthScore}
                   delay={0.3}
                 />
               </div>
