@@ -5,7 +5,7 @@ const AGENT_SERVICE_URL = process.env.AGENT_SERVICE_URL || "http://localhost:800
 
 export async function POST(
   req: Request,
-  { params }: { params: { threadId: string } }
+  { params }: { params: Promise<{ threadId: string }> }
 ) {
   try {
     const supabase = await createClient();
@@ -27,7 +27,7 @@ export async function POST(
       body = {};
     }
 
-    const { threadId } = params;
+    const { threadId } = await params;
 
     const response = await fetch(
       `${AGENT_SERVICE_URL}/agent/approve/${threadId}`,

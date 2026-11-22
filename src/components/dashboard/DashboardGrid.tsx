@@ -71,7 +71,10 @@ export function DashboardGrid({
   };
 
   const greeting = getGreeting();
-  const potentialCibil = Math.min(900, dashboard.cibilScore + 45);
+  // Use the agent score when available; fall back to the locally calculated score.
+  // This single variable drives ALL three displayed values so they stay consistent.
+  const effectiveCibil = agentResult?.estimated_cibil_score ?? dashboard.cibilScore;
+  const potentialCibil = Math.min(900, effectiveCibil + 45);
 
   const getScoreStatus = (score: number) => {
     if (score >= 780) return { label: "Excellent", color: "#10B981", bg: "rgba(16, 185, 129, 0.12)", border: "rgba(16, 185, 129, 0.25)" };
@@ -80,7 +83,7 @@ export function DashboardGrid({
     return { label: "Needs Attention", color: "#EF4444", bg: "rgba(239, 68, 68, 0.12)", border: "rgba(239, 68, 68, 0.25)" };
   };
 
-  const scoreStatus = getScoreStatus(dashboard.cibilScore);
+  const scoreStatus = getScoreStatus(effectiveCibil);
 
   // Use agent recommendations if available, else fallback to local
   const recommendations =
@@ -255,7 +258,7 @@ export function DashboardGrid({
                     </span>
                     <div className="flex items-baseline gap-2 mt-1">
                       <span className="text-4xl sm:text-5xl font-black text-white tracking-tight font-heading">
-                        {agentResult?.estimated_cibil_score ?? dashboard.cibilScore}
+                        {effectiveCibil}
                       </span>
                       <span className="text-xs text-zinc-500 font-semibold">/ 900</span>
                     </div>
@@ -286,7 +289,7 @@ export function DashboardGrid({
                     </span>
                     <span className="text-[11px] font-bold text-emerald-400 mt-1 flex items-center gap-1">
                       <TrendingUp size={12} />
-                      +45 Pts Gain
+                      +{potentialCibil - effectiveCibil} Pts Gain
                     </span>
                   </div>
                 </div>
@@ -567,7 +570,7 @@ export function DashboardGrid({
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
                 <PredictionCard
-                  currentScore={agentResult?.estimated_cibil_score ?? dashboard.cibilScore}
+                  currentScore={effectiveCibil}
                   potentialScore={potentialCibil}
                   delay={0.1}
                 />
