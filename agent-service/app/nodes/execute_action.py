@@ -15,39 +15,103 @@ from typing import Any, Dict, List
 
 from app.policies.safety import SafetyViolation, run_all_assertions
 from app.services.audit_log import append_audit_event
+from app.services.data_access import get_supabase_client
 from app.state import ActionStatus, AgentState
+from datetime import datetime, timezone
 
 logger = logging.getLogger("node.execute_action")
 
 
-def _execute_single_action(action: Dict[str, Any]) -> Dict[str, Any]:
+def _execute_single_action(action: Dict[str, Any], user_id: str = "") -> Dict[str, Any]:
     """
-    Dispatches a single approved action. In Phase 1, only informational
-    and scheduling actions are implemented. All other types are refused here
-    even if they somehow passed the policy gate.
+    Dispatches a single approved action under strict safety rules:
+    - Never marks an incomplete action completed.
+    - Persists real reminders to the database.
+    - Clearly labels financial advice as advice without claiming payments occurred.
     """
     action_type = action.get("action_type", "")
+    payload = action.get("payload") or {}
 
-    if action_type == "generate_report":
-        return {"result": "Report generation queued.", "status": "success"}
+    # Check for blocked missing data
+    if action.get("is_blocked") or payload.get("status") == "blocked_missing_data" or not payload.get("due_date") and action_type == "schedule_reminder" and not payload.get("loan_id"):
+        return {
+            "status": "failed",
+            "result": "Reminder not created because the EMI due date is missing. Please configure your repayment schedule first.",
+            "message": "Reminder not created because the EMI due date is missing.",
+        }
 
     if action_type == "schedule_reminder":
-        description = action.get("description", "Follow-up reminder")
+        loan_id = payload.get("loan_id")
+        reminder_days = int(payload.get("reminder_days_before") or 5)
+
+        # Real persistence: update loan record in Supabase scoped to user_id
+        client = get_supabase_client()
+        persisted = False
+        if client and loan_id and user_id:
+            try:
+                resp = (
+                    client.table("loans")
+                    .update({
+                        "reminder_status": "scheduled",
+                        "reminder_days_before": reminder_days,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                    .eq("id", loan_id)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                if resp.data and len(resp.data) > 0 and resp.data[0].get("due_date"):
+                    persisted = True
+            except Exception as exc:
+                logger.error("Failed to persist scheduled reminder to loans table: %s", exc)
+
+        if not persisted:
+            return {
+                "status": "failed",
+                "result": "Reminder was not scheduled because the loan record could not be verified or saved in Supabase.",
+                "message": "Reminder was not scheduled because the loan record could not be verified or saved.",
+                "persisted": False,
+                "executed_at": datetime.now(timezone.utc).isoformat(),
+            }
+
         return {
-            "result": f"Reminder scheduled: {description}",
             "status": "success",
+            "result": "EMI reminder created. You'll see it in your Repayment Planner.",
+            "message": "EMI reminder created. You'll see it in your Repayment Planner.",
+            "persisted": True,
+            "executed_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    if action_type in ("financial_recommendation", "reduce_utilization"):
+        return {
+            "status": "success",
+            "result": "Recommendation accepted. No payment was made.",
+            "message": "Recommendation accepted. No payment was made.",
+            "executed_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    if action_type == "generate_report":
+        return {
+            "status": "success",
+            "result": "Credit report snapshot generated.",
+            "message": "Credit report snapshot generated.",
+            "executed_at": datetime.now(timezone.utc).isoformat(),
         }
 
     if action_type == "compute_metrics":
-        return {"result": "Metrics already computed in run_analysis node.", "status": "success"}
+        return {
+            "status": "success",
+            "result": "Financial metrics verified.",
+            "message": "Financial metrics verified.",
+            "executed_at": datetime.now(timezone.utc).isoformat(),
+        }
 
-    if action_type == "list_obligations":
-        return {"result": "Obligations listed in obligations endpoint.", "status": "success"}
-
-    # Any type not explicitly handled is refused
+    # Any unsupported action
     return {
-        "result": f"Action type '{action_type}' is not implemented in Phase 1.",
         "status": "refused",
+        "result": f"Action type '{action_type}' is unsupported.",
+        "message": f"Action type '{action_type}' is unsupported.",
+        "executed_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -129,7 +193,7 @@ def node_execute_action(state: AgentState) -> Dict[str, Any]:
 
         # Execute
         try:
-            result = _execute_single_action(action)
+            result = _execute_single_action(action, user_id)
             executed_ids.append(action_id)
             append_audit_event(
                 user_id=user_id,

@@ -8,6 +8,8 @@
 import React from "react";
 import LenisProvider from "@/components/providers/LenisProvider";
 import { AuthProvider } from "@/context/AuthContext";
+import { ProductTourProvider } from "@/context/ProductTourContext";
+import { ProductTourModal } from "@/components/tour/ProductTourModal";
 
 interface AppProvidersProps {
   children: React.ReactNode;
@@ -16,7 +18,10 @@ interface AppProvidersProps {
 export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => {
   return (
     <AuthProvider>
-      <LenisProvider>{children}</LenisProvider>
+      <ProductTourProvider>
+        <LenisProvider>{children}</LenisProvider>
+        <ProductTourModal />
+      </ProductTourProvider>
     </AuthProvider>
   );
 };

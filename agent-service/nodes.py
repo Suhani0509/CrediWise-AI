@@ -115,7 +115,7 @@ def node_validate_response(state: AgentState) -> Dict[str, Any]:
 
 
 def node_persist_result(state: AgentState) -> Dict[str, Any]:
-    """Node 7: Saves analysis to Supabase financial_analysis table for this user."""
+    """Node 7: Saves analysis to Supabase financial_analysis table matching live columns."""
     user_id = state.get("user_id")
     metrics = state.get("metrics")
     llm_output = state.get("llm_output")
@@ -124,9 +124,10 @@ def node_persist_result(state: AgentState) -> Dict[str, Any]:
         return {"saved_to_db": False}
 
     payload = {
-        "credit_score": metrics.estimated_cibil_score,
-        "utilization": metrics.utilization_pct,
+        "credit_health": metrics.overall_health_score,
+        "predicted_score": metrics.estimated_cibil_score,
         "loan_readiness": metrics.loan_readiness_pct,
+        "utilization": metrics.utilization_pct,
         "health": llm_output.health_evaluation if llm_output else "Moderate",
         "recommendations": llm_output.recommendations if llm_output else [],
     }

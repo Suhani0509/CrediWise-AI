@@ -39,6 +39,7 @@ function LoginPageContent() {
   const searchParams = useSearchParams();
   // Flow requirement: When logging into the window, first ask for required data (/onboarding), then proceed towards dashboard
   const explicitRedirect = searchParams.get("redirectTo");
+  const urlError = searchParams.get("error");
   const defaultTarget = "/onboarding";
   const targetDestination = explicitRedirect || defaultTarget;
 
@@ -46,7 +47,13 @@ function LoginPageContent() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    urlError
+      ? urlError === "oauth_exchange_failed"
+        ? "Google sign-in could not be completed. Please try again."
+        : urlError
+      : null
+  );
   const [loading, setLoading] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
 
@@ -116,7 +123,7 @@ function LoginPageContent() {
 
   async function handleOAuth(provider: "google" | "github") {
     setError(null);
-    const { error } = await signInWithOAuth(provider);
+    const { error } = await signInWithOAuth(provider, explicitRedirect || undefined);
     if (error) {
       setError(error);
     }

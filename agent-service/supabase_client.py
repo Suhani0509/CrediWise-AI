@@ -1,4 +1,6 @@
 import logging
+import uuid
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 from supabase import create_client, Client
 from config import settings
@@ -7,6 +9,16 @@ from schemas import ProfileData
 logger = logging.getLogger("supabase_client")
 
 _client: Optional[Client] = None
+
+
+def _is_valid_uuid(value: Any) -> bool:
+    if not value or not isinstance(value, str):
+        return False
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 def get_supabase_client() -> Optional[Client]:
@@ -32,6 +44,10 @@ def get_supabase_client() -> Optional[Client]:
 
 def fetch_profile(user_id: str) -> Optional[ProfileData]:
     """Fetches user profile row from Supabase 'profiles' table for the verified user_id."""
+    if not _is_valid_uuid(user_id):
+        logger.debug(f"Skipping Supabase profile fetch for non-UUID user_id: {user_id}")
+        return None
+
     client = get_supabase_client()
     if not client:
         logger.warning(f"No Supabase client available to fetch profile for user {user_id}")
@@ -62,7 +78,18 @@ def fetch_profile(user_id: str) -> Optional[ProfileData]:
 
 
 def save_financial_analysis(user_id: str, data: Dict[str, Any]) -> bool:
-    """Upserts analysis row in Supabase 'financial_analysis' table."""
+    """Persists analysis row in Supabase 'financial_analysis' table matching live columns.
+
+    Live columns:
+      user_id (uuid), credit_health (numeric), predicted_score (numeric),
+      loan_readiness (numeric), analysis (jsonb).
+    """
+    if not _is_valid_uuid(user_id):
+        if settings.PYTHON_ENV != "development":
+            raise ValueError("Invalid user_id: UUID required for financial_analysis persistence.")
+        logger.warning(f"Skipping financial_analysis DB write for non-UUID user_id: {user_id}")
+        return False
+
     client = get_supabase_client()
     if not client:
         logger.warning(f"No Supabase client available to save analysis for user {user_id}")
@@ -71,13 +98,33 @@ def save_financial_analysis(user_id: str, data: Dict[str, Any]) -> bool:
     try:
         payload = {
             "user_id": user_id,
-            "credit_score": data.get("credit_score"),
-            "utilization": data.get("utilization"),
-            "loan_readiness": data.get("loan_readiness"),
-            "health": data.get("health"),
-            "recommendations": data.get("recommendations", []),
+            "credit_health": float(data.get("credit_health") or 0.0),
+            "predicted_score": float(data.get("predicted_score") or 300),
+            "loan_readiness": float(data.get("loan_readiness") or 0.0),
+            "analysis": {
+                "health": data.get("health", "Moderate"),
+                "utilization": float(data.get("utilization") or 0.0),
+                "recommendations": data.get("recommendations", []),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
         }
-        client.table("financial_analysis").upsert(payload).execute()
+        existing = (
+            client.table("financial_analysis")
+            .select("id")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if existing.data:
+            row_id = existing.data[0]["id"]
+            resp = client.table("financial_analysis").update(payload).eq("id", row_id).eq("user_id", user_id).execute()
+        else:
+            resp = client.table("financial_analysis").insert(payload).execute()
+
+        if hasattr(resp, "data") and resp.data is not None and len(resp.data) == 0:
+            logger.error(f"financial_analysis write returned empty response for {user_id}")
+            return False
         return True
     except Exception as e:
         logger.error(f"Error saving financial analysis for {user_id}: {e}")

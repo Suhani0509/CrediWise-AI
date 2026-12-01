@@ -193,6 +193,20 @@ def calculate_dti(
     if explicit_monthly_debt is not None:
         total_monthly_debt = max(0.0, float(explicit_monthly_debt))
     elif debt_accounts is not None and len(debt_accounts) > 0:
+        has_verified_payments = any(float(d.min_payment or 0.0) > 0.0 for d in debt_accounts)
+        all_zero_balance = all(float(d.balance or 0.0) == 0.0 for d in debt_accounts)
+        if not has_verified_payments and not all_zero_balance:
+            return DTIResult(
+                dti_pct=None,
+                status="Unavailable",
+                is_available=False,
+                total_monthly_debt=0.0,
+                gross_monthly_income=clean_income,
+                explanation=(
+                    "Monthly debt obligations (EMIs and minimum dues) are not provided. "
+                    "Outstanding balance cannot be substituted for monthly debt payments."
+                ),
+            )
         total_monthly_debt = sum(
             max(0.0, float(d.min_payment or 0.0)) for d in debt_accounts
         )

@@ -1,4 +1,27 @@
 import { getProfile } from "@/services/profile/profile";
+import { supabase } from "@/lib/supabase/client";
+import { calculateDaysRemaining, deriveLoanStatus } from "@/services/loans/loanService";
+
+export interface EMIItem {
+    id?: string;
+    title: string;
+    amount: number | null;
+    dueDate: string | null;
+    daysLeft: number | null;
+    autoDebit: boolean | null;
+    status?: string | null;
+    reminderDaysBefore?: number;
+    reminderStatus?: string;
+    isReminderTriggered?: boolean;
+}
+
+export interface CreditCardSummary {
+    id: string;
+    bankName: string;
+    creditLimit: number;
+    outstandingBalance: number;
+    interestRate: number | null;
+}
 
 export interface DashboardData {
     name: string;
@@ -17,15 +40,13 @@ export interface DashboardData {
 
     activeLoans: string;
 
+    creditCards?: CreditCardSummary[];
+
     recommendations: string[];
 
     aiMessage: string;
 
-    emiTimeline: {
-        title: string;
-        amount: number;
-        daysLeft: number;
-    }[];
+    emiTimeline: EMIItem[];
 
     metrics: {
         debtRatio: number;
@@ -44,11 +65,65 @@ export async function getDashboardData(): Promise<DashboardData | null> {
 
     const monthlyIncome = Number(profile.monthly_income ?? 0);
 
-    const creditLimit = Number(profile.credit_limit ?? 0);
+    // Query actual saved credit cards from public.credit_cards
+    let creditCardRows: any[] = [];
+    try {
+        const { data: cardsData, error: cardsError } = await supabase
+            .from("credit_cards")
+            .select("*")
+            .eq("user_id", profile.id)
+            .order("created_at", { ascending: true });
+        if (cardsError) {
+            console.warn("Could not query credit_cards table:", cardsError.message);
+        } else {
+            creditCardRows = cardsData || [];
+        }
+    } catch (err) {
+        console.warn("Could not query credit_cards table:", err);
+    }
 
-    const outstandingBalance = Number(
-        profile.outstanding_balance ?? 0
-    );
+    const creditCardsSummary: CreditCardSummary[] = creditCardRows.map((c) => ({
+        id: String(c.id),
+        bankName: c.bank_name || "Credit Card",
+        creditLimit: Number(c.credit_limit || 0),
+        outstandingBalance: Number(c.outstanding_balance || 0),
+        interestRate:
+            c.interest_rate !== null && c.interest_rate !== undefined
+                ? Number(c.interest_rate)
+                : null,
+    }));
+
+    // Fetch real registered loans from public.loans before computing utilization/DTI
+    let registeredLoans: any[] = [];
+    try {
+        const { data: loansData, error: loansError } = await supabase
+            .from("loans")
+            .select("*")
+            .eq("user_id", profile.id)
+            .order("due_date", { ascending: true });
+        if (loansError) {
+            console.warn("Could not query loans table:", loansError.message);
+        } else {
+            registeredLoans = loansData || [];
+        }
+    } catch (err) {
+        console.warn("Could not query loans table:", err);
+    }
+
+    const creditLimit =
+        creditCardsSummary.length > 0
+            ? creditCardsSummary.reduce((sum, c) => sum + c.creditLimit, 0)
+            : Number(profile.credit_limit ?? 0);
+
+    const outstandingBalance =
+        creditCardsSummary.length > 0
+            ? creditCardsSummary.reduce((sum, c) => sum + c.outstandingBalance, 0)
+            : Number(profile.outstanding_balance ?? 0);
+
+    const effectiveCardCount =
+        creditCardsSummary.length > 0
+            ? creditCardsSummary.length
+            : Number(profile.credit_cards ?? 0);
 
     const utilization =
         creditLimit > 0
@@ -90,7 +165,7 @@ export async function getDashboardData(): Promise<DashboardData | null> {
     // Multiple Credit Cards
     // ----------------------------
 
-    if ((profile.credit_cards ?? 0) >= 2)
+    if (effectiveCardCount >= 2)
         score += 5;
 
     // ----------------------------
@@ -104,10 +179,13 @@ export async function getDashboardData(): Promise<DashboardData | null> {
     // Active Loans
     // ----------------------------
 
-    if (
-        profile.active_loans &&
-        profile.active_loans !== "None"
-    )
+    const hasLoansFromTable = registeredLoans.length > 0;
+    const hasLoansFromProfile =
+        Boolean(profile.active_loans) &&
+        profile.active_loans !== "None" &&
+        String(profile.active_loans).toLowerCase() !== "none";
+
+    if (hasLoansFromTable || hasLoansFromProfile)
         score -= 5;
 
     score = Math.max(20, Math.min(score, 100));
@@ -137,7 +215,7 @@ export async function getDashboardData(): Promise<DashboardData | null> {
             "Avoid multiple loan enquiries."
         );
 
-    if ((profile.credit_cards ?? 0) < 2)
+    if (effectiveCardCount < 2)
         recommendations.push(
             "Maintaining more than one credit card responsibly can improve credit mix."
         );
@@ -191,27 +269,59 @@ ${recommendations[0]}
     // EMI Timeline
     // ----------------------------
 
-    const emiTimeline =
-        profile.active_loans &&
-            profile.active_loans !== "None"
-            ? [
-                {
-                    title: profile.active_loans,
-                    amount: Math.round(monthlyIncome * 0.25),
-                    daysLeft: 12,
-                },
-            ]
-            : [];
+    const hasActiveLoans = hasLoansFromTable || hasLoansFromProfile;
+
+    let emiTimeline: EMIItem[] = [];
+
+    if (registeredLoans.length > 0) {
+        emiTimeline = registeredLoans.map((loan) => {
+            const daysRemaining = loan.due_date ? calculateDaysRemaining(loan.due_date) : null;
+            const derivedStatus = loan.due_date
+                ? deriveLoanStatus(loan.due_date, loan.status || "upcoming", loan.last_paid_date)
+                : (loan.status || "upcoming");
+            return {
+                id: String(loan.id),
+                title: `${loan.lender_name || "Loan"} (${loan.loan_type || "EMI"})`,
+                amount: Number(loan.emi || 0),
+                dueDate: loan.due_date || null,
+                daysLeft: daysRemaining,
+                autoDebit: Boolean(loan.auto_debit),
+                status: derivedStatus,
+                reminderDaysBefore: Number(loan.reminder_days_before || 3),
+                reminderStatus: loan.reminder_status || "scheduled",
+            };
+        });
+    } else if (hasActiveLoans) {
+        // Fallback for profiles that noted active loans during onboarding but haven't entered detailed schedule yet
+        emiTimeline = [
+            {
+                title: profile.active_loans,
+                amount: null,
+                dueDate: null,
+                daysLeft: null,
+                autoDebit: null,
+                status: "unconfigured",
+            },
+        ];
+    }
 
     // ----------------------------
     // Metrics
     // ----------------------------
 
+    const totalMonthlyEmi = registeredLoans.reduce(
+        (sum, l) => sum + Number(l.emi || 0),
+        0
+    );
+    const estimatedMonthlyCardMinDue =
+        outstandingBalance > 0 ? Math.round(outstandingBalance * 0.05) : 0;
+    const totalMonthlyObligations = totalMonthlyEmi + estimatedMonthlyCardMinDue;
+
     const metrics = {
         debtRatio:
             monthlyIncome > 0
                 ? Math.round(
-                    (outstandingBalance /
+                    ((totalMonthlyEmi > 0 ? totalMonthlyObligations : outstandingBalance) /
                         monthlyIncome) *
                     100
                 )
@@ -261,7 +371,7 @@ ${recommendations[0]}
             "Avoid applying for new loans."
         );
 
-    if ((profile.credit_cards ?? 0) < 2)
+    if (effectiveCardCount < 2)
         weeklyGoals.push(
             "Improve your credit mix responsibly."
         );
@@ -270,6 +380,13 @@ ${recommendations[0]}
         weeklyGoals.push(
             "Maintain your excellent financial habits."
         );
+
+    const resolvedActiveLoans =
+        registeredLoans.length > 0
+            ? registeredLoans
+                .map((l) => `${l.lender_name || "Loan"} (${l.loan_type || "EMI"})`)
+                .join(", ")
+            : (profile.active_loans ?? "None");
 
     return {
         name: profile.full_name ?? "User",
@@ -291,8 +408,9 @@ ${recommendations[0]}
 
         monthlyIncome,
 
-        activeLoans:
-            profile.active_loans ?? "None",
+        activeLoans: resolvedActiveLoans,
+
+        creditCards: creditCardsSummary,
 
         recommendations,
 

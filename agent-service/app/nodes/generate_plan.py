@@ -17,6 +17,7 @@ from openai import OpenAI
 
 from app.models.schemas import FinancialMetrics, LLMCoachOutput, ProfileData
 from app.services.audit_log import append_audit_event
+from app.services.data_access import fetch_loans_for_user
 from app.state import AgentState
 from config import settings
 
@@ -49,8 +50,39 @@ OUTPUT FORMAT:
 
 
 def _build_prompt(
-    profile: ProfileData, metrics: FinancialMetrics, risks: List[str]
+    profile: ProfileData,
+    metrics: FinancialMetrics,
+    risks: List[str],
+    loans: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
+    dti_line = (
+        f"True Monthly DTI: {metrics.dti.dti_pct}% (₹{metrics.dti.total_monthly_debt:,.0f}/mo debt vs ₹{metrics.dti.gross_monthly_income:,.0f}/mo income)"
+        if metrics.dti and metrics.dti.is_available
+        else f"Balance-to-Income Ratio (EMI obligations unrecorded): {metrics.debt_ratio_pct}% ({metrics.debt_ratio_status})"
+    )
+
+    cash_flow_line = (
+        f"Net Monthly Disposable Cash Flow: ₹{metrics.cash_flow.net_disposable_income:,.0f} ({metrics.cash_flow.status})"
+        if metrics.cash_flow and metrics.cash_flow.is_available
+        else "Monthly Cash Flow: Unavailable (expense breakdown not recorded)"
+    )
+
+    cards_section = ""
+    if metrics.card_utilizations:
+        cards_lines = [
+            f"  - {c.name}: ₹{c.balance:,.0f} / ₹{c.credit_limit:,.0f} ({c.utilization_pct:.1f}% - {c.status})"
+            for c in metrics.card_utilizations
+        ]
+        cards_section = "\nCREDIT CARDS:\n" + "\n".join(cards_lines)
+
+    loans_section = ""
+    if loans:
+        loan_lines = [
+            f"  - {l.get('lender_name') or l.get('loan_type')}: EMI ₹{float(l.get('emi') or 0):,.0f}, Due {l.get('due_date') or 'N/A'}, Status {l.get('status') or 'upcoming'}"
+            for l in loans
+        ]
+        loans_section = "\nREGISTERED LOANS:\n" + "\n".join(loan_lines)
+
     return f"""Analyse this credit profile and generate the coaching plan:
 
 USER: {profile.full_name or "User"} | Employment: {profile.employment_type or "N/A"}
@@ -58,14 +90,15 @@ INCOME: ₹{profile.monthly_income:,.0f}/month
 CREDIT CARDS: {profile.credit_cards} | ACTIVE LOANS: {profile.active_loans or "None"}
 MISSED PAYMENTS: {profile.missed_payments} | HARD ENQUIRIES: {profile.credit_enquiries}
 
-CALCULATED METRICS (all values below are computed, not estimated by you):
+CALCULATED METRICS (all values below are deterministic Python calculations, not estimated by you):
   Credit Health Score: {metrics.overall_health_score}/100
-  Estimated CIBIL: {metrics.estimated_cibil_score} (range 300-900)
+  Estimated CIBIL: {metrics.estimated_cibil_score} (range 300-900 — educational simulation only)
   Credit Utilization: {metrics.utilization_pct}% (status: {metrics.utilization_status})
-  Debt-to-Income: {metrics.debt_ratio_pct}% (status: {metrics.debt_ratio_status})
+  {dti_line}
+  {cash_flow_line}
   Payment Score: {metrics.payment_score}/100 (status: {metrics.payment_status})
   Loan Readiness: {metrics.loan_readiness_pct}%
-  Recommended Payment (to reach 30% utilization): ₹{metrics.recommended_payment:,.0f}
+  Recommended Card Paydown (to reach 30% utilization): ₹{metrics.recommended_payment:,.0f}{cards_section}{loans_section}
 
 RISK FLAGS:
 {chr(10).join(f"  - {r}" for r in risks) if risks else "  None detected."}
@@ -118,6 +151,15 @@ def _fallback_plan(profile: ProfileData, metrics: FinancialMetrics) -> LLMCoachO
 
     precautions.append("Do not close your oldest credit accounts — account age improves your score.")
 
+    if not recommendations:
+        recommendations.append(
+            f"Keep your {metrics.utilization_pct:.1f}% credit utilization under 30% (aim for under 10% before statement generation) to sustain your {metrics.loan_readiness_pct:.0f}% loan readiness."
+        )
+        if profile.active_loans and profile.active_loans.lower() != "none":
+            recommendations.append(
+                f"Maintain timely EMI repayments on your {profile.active_loans} to protect your {metrics.payment_score:.0f}/100 payment history score."
+            )
+
     evaluation = (
         "Strong Financial Health"
         if metrics.overall_health_score >= 80
@@ -142,33 +184,116 @@ def _fallback_plan(profile: ProfileData, metrics: FinancialMetrics) -> LLMCoachO
 
 
 def _build_fallback_actions(
-    profile: ProfileData, metrics: FinancialMetrics
+    profile: ProfileData,
+    metrics: FinancialMetrics,
+    user_id: str = "",
+    loans: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Generates a single deterministic suggested action when LLM is unavailable or offline."""
-    if metrics.recommended_payment > 0:
-        return [{
+    """Generates actions conforming to the strict CrediWise approval contract."""
+    actions: List[Dict[str, Any]] = []
+
+    # Use loans already loaded in state when available, otherwise query Supabase
+    resolved_loans = loans if loans is not None else (fetch_loans_for_user(user_id) if user_id else [])
+    loans_with_due_date = [
+        l for l in resolved_loans
+        if l.get("due_date") and str(l.get("status") or "").lower() != "paid"
+    ]
+
+    has_active_loan_profile = (
+        bool(profile.active_loans)
+        and profile.active_loans.lower() != "none"
+    )
+
+    if loans_with_due_date:
+        # ACTION TYPE 1 — Supported application action with real loan
+        loan = loans_with_due_date[0]
+        lender = loan.get("lender_name") or loan.get("loan_type") or "Active Loan"
+        due_str = str(loan.get("due_date"))
+        interval = loan.get("reminder_days_before") or 5
+        actions.append({
             "action_type": "schedule_reminder",
-            "description": (
-                f"Schedule payment reminder to reduce utilization towards 30% target "
-                f"(recommended payment: INR {metrics.recommended_payment:,.0f})."
-            ),
+            "title": f"Schedule EMI Reminder for {lender}",
+            "description": f"Create an in-app reminder {interval} days before your EMI due date ({due_str}).",
+            "classification": "application_action",
+            "requires_approval": True,
+            "is_blocked": False,
             "payload": {
-                "payment_amount": metrics.recommended_payment,
-                "target_utilization": 30.0,
+                "loan_id": str(loan.get("id")),
+                "lender_name": lender,
+                "loan_type": loan.get("loan_type") or "Loan",
+                "due_date": due_str,
+                "reminder_days_before": interval,
+                "delivery_channel": "in_app",
+                "what_it_does": f"Creates a persistent in-app notification {interval} days before {due_str}.",
+                "why_recommended": "Scheduling alerts prevents accidental missed payments and protects your payment track record.",
+                "user_data_used": f"Next EMI due date ({due_str}) and lender ({lender}) from your Repayment Planner.",
+                "required_information": "Valid loan record with confirmed due date.",
+                "expected_outcome": f"Active reminder alert scheduled for {interval} days before {due_str}.",
+                "is_reversible": True,
             },
-        }]
-    elif profile.missed_payments > 0:
-        return [{
+        })
+    elif has_active_loan_profile:
+        # ACTION TYPE 1 (BLOCKED) — Missing repayment schedule
+        actions.append({
             "action_type": "schedule_reminder",
-            "description": "Schedule monthly reminder 3 days before payment due date to prevent missed payments.",
-            "payload": {"frequency": "monthly"},
-        }]
-    else:
-        return [{
-            "action_type": "schedule_reminder",
-            "description": "Schedule monthly credit health re-assessment reminder.",
-            "payload": {"frequency": "monthly"},
-        }]
+            "title": f"Set payment reminder for {profile.active_loans}",
+            "description": f"Repayment schedule unlinked. Due date required before reminder can be scheduled.",
+            "classification": "application_action",
+            "requires_approval": True,
+            "is_blocked": True,
+            "missing_requirement": "Due date missing. Please add your loan details in Repayment Planner first.",
+            "payload": {
+                "status": "blocked_missing_data",
+                "loan_name": profile.active_loans,
+                "what_it_does": "Cannot schedule reminder without a verified repayment due date.",
+                "why_recommended": "CrediWise does not execute incomplete actions or fabricate due dates.",
+                "user_data_used": "Profile active loans indicator.",
+                "required_information": "Configure next EMI due date in Repayment Planner.",
+                "expected_outcome": "Action remains blocked until due date is entered.",
+                "is_reversible": False,
+            },
+        })
+
+    # ACTION TYPE 2 — Financial recommendation (advice only)
+    if metrics.recommended_payment > 0:
+        actions.append({
+            "action_type": "financial_recommendation",
+            "title": f"Pay ₹{metrics.recommended_payment:,.0f} towards credit card balance",
+            "description": f"Financial recommendation — no payment will be made. Target utilization < 30%.",
+            "classification": "financial_recommendation",
+            "requires_approval": True,
+            "is_blocked": False,
+            "payload": {
+                "recommended_amount": metrics.recommended_payment,
+                "target_utilization": 30.0,
+                "what_it_does": "Financial advice only. CrediWise will never debit your bank account or execute transfers.",
+                "why_recommended": "Credit utilization accounts for 30% of your CIBIL score. Lowering it improves standing rapidly.",
+                "user_data_used": f"Credit card balance (₹{profile.outstanding_balance:,.0f}) and limit (₹{profile.credit_limit:,.0f}).",
+                "required_information": "None (advisory record only).",
+                "expected_outcome": "Recommendation marked as accepted. You must make the payment directly through your bank or card app.",
+                "is_reversible": True,
+            },
+        })
+
+    if not actions:
+        actions.append({
+            "action_type": "financial_recommendation",
+            "title": "Review Credit Profile & Verify Account Standing",
+            "description": "Financial recommendation — maintain on-time payment track record across all accounts.",
+            "classification": "financial_recommendation",
+            "requires_approval": True,
+            "is_blocked": False,
+            "payload": {
+                "what_it_does": "Advisory note to monitor score health and review upcoming statements.",
+                "why_recommended": "Regular account audits prevent unnoticed balance accrual and identify bureau discrepancies.",
+                "user_data_used": "Aggregate credit metrics.",
+                "required_information": "None.",
+                "expected_outcome": "Recommendation acknowledged.",
+                "is_reversible": True,
+            },
+        })
+
+    return actions
 
 
 def node_generate_plan(state: AgentState) -> Dict[str, Any]:
@@ -181,6 +306,7 @@ def node_generate_plan(state: AgentState) -> Dict[str, Any]:
     profile = state.get("profile")
     metrics = state.get("metrics")
     risks = state.get("risks_detected", [])
+    loans = state.get("loans", [])
 
     append_audit_event(
         user_id=user_id,
@@ -194,7 +320,7 @@ def node_generate_plan(state: AgentState) -> Dict[str, Any]:
         return {"error": "Cannot generate plan — profile or metrics missing."}
 
     llm_output: Optional[LLMCoachOutput] = None
-    suggested_actions: List[Dict[str, Any]] = []
+    recommendations_source = "deterministic_fallback"
 
     api_key = settings.OPENROUTER_API_KEY
     if api_key:
@@ -209,7 +335,7 @@ def node_generate_plan(state: AgentState) -> Dict[str, Any]:
                 model=settings.LLM_MODEL,
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": _build_prompt(profile, metrics, risks)},
+                    {"role": "user", "content": _build_prompt(profile, metrics, risks, loans)},
                 ],
                 temperature=0.2,
                 response_format={"type": "json_object"},
@@ -231,17 +357,20 @@ def node_generate_plan(state: AgentState) -> Dict[str, Any]:
                 weekly_plan=data.get("weekly_plan", []),
                 precautions=data.get("precautions", []),
             )
-            suggested_actions = data.get("suggested_actions", [])[:1]
+            if llm_output.recommendations:
+                recommendations_source = "llm_openrouter"
         except Exception as exc:
             logger.error("LLM call failed, using fallback: %s", exc)
 
     if not llm_output or not llm_output.recommendations:
         llm_output = _fallback_plan(profile, metrics)
+        recommendations_source = "deterministic_fallback"
 
-    if not suggested_actions:
-        suggested_actions = _build_fallback_actions(profile, metrics)
+    # Always construct validated, DB-grounded pending actions with complete payloads
+    # (prevents under-specified LLM suggested_actions missing loan_id/due_date)
+    suggested_actions = _build_fallback_actions(profile, metrics, user_id, loans=loans)
 
-    # Build structured action plan
+    # Build structured action plan clearly distinguishing deterministic vs LLM components
     action_plan: Dict[str, Any] = {
         "summary": llm_output.summary,
         "health_evaluation": llm_output.health_evaluation,
@@ -251,6 +380,8 @@ def node_generate_plan(state: AgentState) -> Dict[str, Any]:
         "precautions": llm_output.precautions,
         "risks": risks,
         "suggested_actions": suggested_actions,
+        "metrics_source": "deterministic_python_calculators",
+        "recommendations_source": recommendations_source,
         "data_source": "verified_db+deterministic_calculator",
         "disclaimer": (
             "CIBIL score is estimated based on provided data. "

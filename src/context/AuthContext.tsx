@@ -10,6 +10,7 @@ import {
 } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { getProfile } from "@/services/profile/profile";
+import { resolveDisplayName } from "@/lib/user/userName";
 import type { Session, User } from "@supabase/supabase-js";
 
 // ─── Shape ────────────────────────────────────────────────────────────────
@@ -54,7 +55,7 @@ export interface AuthContextValue {
   /** Request password reset email */
   resetPassword: (email: string) => Promise<{ error: string | null }>;
   /** Trigger OAuth sign-in */
-  signInWithOAuth: (provider: "google" | "github") => Promise<{ error: string | null }>;
+  signInWithOAuth: (provider: "google" | "github", redirectTo?: string) => Promise<{ error: string | null }>;
   /** Re-fetch profile from database */
   refreshProfile: () => Promise<void>;
 }
@@ -225,30 +226,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signInWithOAuth = useCallback(async (provider: "google" | "github"): Promise<{ error: string | null }> => {
-    try {
-      const redirectUrl = typeof window !== "undefined" ? `${window.location.origin}/dashboard` : undefined;
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: redirectUrl,
-        },
-      });
-      return { error: error?.message ?? null };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : `OAuth sign in failed with ${provider}.`;
-      return { error: msg };
-    }
-  }, []);
+  const signInWithOAuth = useCallback(
+    async (
+      provider: "google" | "github",
+      redirectTo?: string
+    ): Promise<{ error: string | null }> => {
+      try {
+        let callbackUrl = typeof window !== "undefined" ? `${window.location.origin}/auth/callback` : undefined;
+        if (callbackUrl && redirectTo) {
+          callbackUrl += `?next=${encodeURIComponent(redirectTo)}`;
+        }
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider,
+          options: {
+            redirectTo: callbackUrl,
+          },
+        });
+        return { error: error?.message ?? null };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : `OAuth sign in failed with ${provider}.`;
+        return { error: msg };
+      }
+    },
+    []
+  );
 
-  // Compute friendly display fields for session proof
-  const displayName =
-    (profile?.full_name as string) ||
-    (user?.user_metadata?.full_name as string) ||
-    (user?.email ? user.email.split("@")[0] : "Member");
+  // Compute friendly display fields for session proof (strictly prioritizing human names and rejecting student IDs/emails)
+  const resolvedName = resolveDisplayName(
+    profile?.full_name,
+    (user?.user_metadata?.full_name as string) || (user?.user_metadata?.name as string)
+  );
+  const displayName = resolvedName || "Member";
 
   const displayEmail = user?.email || (profile?.email as string) || "";
-  const initials = extractInitials(displayName);
+  const initials = resolvedName ? extractInitials(resolvedName) : "CW";
 
   // ─── Value ──────────────────────────────────────────────────────────────
 

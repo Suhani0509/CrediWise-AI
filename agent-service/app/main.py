@@ -36,6 +36,7 @@ from app.models.schemas import (
     AnalyzeResponse,
     ApproveRequest,
     ApproveResponse,
+    FinancialMetrics,
     HealthResponse,
     Obligation,
     ObligationResponse,
@@ -48,6 +49,9 @@ from app.models.schemas import (
 from app.services.audit_log import fetch_audit_trail
 from app.services.data_access import (
     fetch_agent_session,
+    fetch_credit_cards_for_user,
+    fetch_latest_session_for_user,
+    fetch_loans_for_user,
     fetch_profile,
     save_agent_session,
 )
@@ -255,10 +259,19 @@ def analyze(
     if hasattr(freshness, "value"):
         freshness = freshness.value
 
-    ai_summary = (
-        f"{pending_count} action(s) require your approval before the agent can proceed. "
-        "Use POST /agent/approve/{thread_id} to continue."
-    ) if (is_paused_at_approval or pending_count > 0) else (llm_output.summary if llm_output else "")
+    action_plan = final_state.get("action_plan") or {}
+    recs_source = action_plan.get("recommendations_source", "deterministic_fallback")
+    risks_detected = final_state.get("risks_detected", [])
+
+    ai_summary = llm_output.summary if llm_output else ""
+    plan_sections = []
+    if llm_output and llm_output.priorities:
+        plan_sections.append("Priorities: " + "; ".join(llm_output.priorities))
+    if llm_output and llm_output.weekly_plan:
+        plan_sections.append("Weekly Plan: " + " | ".join(llm_output.weekly_plan))
+    if llm_output and llm_output.precautions:
+        plan_sections.append("Precautions: " + "; ".join(llm_output.precautions))
+    financial_plan_text = "\n".join(plan_sections) if plan_sections else None
 
     return AnalyzeResponse(
         success=True,
@@ -273,14 +286,139 @@ def analyze(
         recommendations=llm_output.recommendations if llm_output else [],
         weekly_plan=llm_output.weekly_plan if llm_output else [],
         ai_summary=ai_summary,
+        financial_plan=financial_plan_text,
+        recommendations_source=recs_source,
         priorities=llm_output.priorities if llm_output else [],
         precautions=llm_output.precautions if llm_output else [],
+        risks_detected=risks_detected,
         data_freshness=freshness,
         missing_fields=final_state.get("missing_fields", []),
         pending_approval_count=pending_count,
         pending_actions=unapproved,
         saved_to_db=final_state.get("saved_to_db", False),
     )
+
+
+# ─── GET /agent/session/latest ───────────────────────────────────────────────
+
+
+@app.get(
+    "/agent/session/latest",
+    response_model=Optional[AnalyzeResponse],
+    tags=["Agent"],
+    summary="Retrieve the most recent agent session for the authenticated user",
+)
+def get_latest_session(user_id: str = Depends(get_current_user_id)):
+    """
+    Returns the latest agent analysis and workflow state for the authenticated user.
+    Prevents running duplicate LangGraph workflows on page refreshes.
+    """
+    session = fetch_latest_session_for_user(user_id)
+    if not session:
+        return None
+
+    checkpoint = session.get("checkpoint", {})
+    state: Dict[str, Any] = checkpoint.get("state", {})
+    metrics = state.get("metrics")
+    llm_output = state.get("llm_output")
+    metadata = session.get("metadata", {})
+    pending_actions = metadata.get("pending_actions") or state.get("pending_actions", [])
+    unapproved = [
+        a for a in pending_actions
+        if a.get("status") == ActionStatus.PENDING
+    ]
+    pending_count = len(unapproved)
+    session_status = session.get("status", "complete")
+
+    task_type = state.get("task_type", "credit_analysis")
+    if hasattr(task_type, "value"):
+        task_type = task_type.value
+
+    freshness = state.get("data_freshness", "fresh")
+    if hasattr(freshness, "value"):
+        freshness = freshness.value
+
+    ai_summary = ""
+    if llm_output:
+        if isinstance(llm_output, dict):
+            ai_summary = llm_output.get("summary", "")
+        elif hasattr(llm_output, "summary"):
+            ai_summary = llm_output.summary
+    elif session_status == "rejected":
+        ai_summary = "Actions were rejected by user. Financial profile and roadmap preserved."
+
+    # Extract metrics values safely
+    est_cibil = 300
+    health_score = 0.0
+    loan_readiness = 0.0
+    utilization = 0.0
+    if metrics:
+        if isinstance(metrics, dict):
+            est_cibil = metrics.get("estimated_cibil_score", 300)
+            health_score = metrics.get("overall_health_score", 0.0)
+            loan_readiness = metrics.get("loan_readiness_pct", 0.0)
+            utilization = metrics.get("utilization_pct", 0.0)
+        else:
+            est_cibil = getattr(metrics, "estimated_cibil_score", 300)
+            health_score = getattr(metrics, "overall_health_score", 0.0)
+            loan_readiness = getattr(metrics, "loan_readiness_pct", 0.0)
+            utilization = getattr(metrics, "utilization_pct", 0.0)
+
+    # Extract recommendations and weekly plan safely
+    recs = []
+    weekly = []
+    priorities = []
+    precautions = []
+    if llm_output:
+        if isinstance(llm_output, dict):
+            recs = llm_output.get("recommendations", [])
+            weekly = llm_output.get("weekly_plan", [])
+            priorities = llm_output.get("priorities", [])
+            precautions = llm_output.get("precautions", [])
+        else:
+            recs = getattr(llm_output, "recommendations", [])
+            weekly = getattr(llm_output, "weekly_plan", [])
+            priorities = getattr(llm_output, "priorities", [])
+            precautions = getattr(llm_output, "precautions", [])
+
+    action_plan = state.get("action_plan") or {}
+    recs_source = action_plan.get("recommendations_source", "deterministic_fallback")
+    risks_detected = state.get("risks_detected", [])
+
+    plan_sections = []
+    if priorities:
+        plan_sections.append("Priorities: " + "; ".join(priorities))
+    if weekly:
+        plan_sections.append("Weekly Plan: " + " | ".join(weekly))
+    if precautions:
+        plan_sections.append("Precautions: " + "; ".join(precautions))
+    financial_plan_text = "\n".join(plan_sections) if plan_sections else None
+
+    return AnalyzeResponse(
+        success=True,
+        thread_id=session.get("thread_id", ""),
+        user_id=user_id,
+        task_type=task_type,
+        estimated_cibil_score=est_cibil,
+        health_score=health_score,
+        loan_readiness=loan_readiness,
+        utilization=utilization,
+        metrics=metrics if isinstance(metrics, FinancialMetrics) else None,
+        recommendations=recs,
+        weekly_plan=weekly,
+        ai_summary=ai_summary,
+        financial_plan=financial_plan_text,
+        recommendations_source=recs_source,
+        priorities=priorities,
+        precautions=precautions,
+        risks_detected=risks_detected,
+        data_freshness=freshness,
+        missing_fields=state.get("missing_fields", []),
+        pending_approval_count=pending_count,
+        pending_actions=pending_actions,
+        saved_to_db=state.get("saved_to_db", True),
+    )
+
 
 
 # ─── GET /agent/plan/{thread_id} ─────────────────────────────────────────────
@@ -346,51 +484,63 @@ def get_plan(
 )
 def get_obligations(user_id: str = Depends(get_current_user_id)):
     """
-    Derives upcoming obligations from the user's profile data.
-
-    SAFETY: All amounts come from the DB profile — none are fabricated.
-    Amounts are marked 'estimated' when derived from stored aggregate fields.
+    Derives upcoming obligations from the user's real loans, credit cards, and profile data.
+    All amounts come from stored DB records — none are fabricated.
     """
     profile = fetch_profile(user_id)
+    loans = fetch_loans_for_user(user_id)
+    cards = fetch_credit_cards_for_user(user_id)
     obligations: List[Obligation] = []
     total_monthly = 0.0
+    next_due_date: Optional[str] = None
 
-    if profile:
-        # Credit card minimum due (estimated at 5% of outstanding balance)
-        if profile.outstanding_balance > 0 and profile.credit_cards > 0:
-            min_due = round(profile.outstanding_balance * 0.05, 2)
-            obligations.append(
-                Obligation(
-                    obligation_id=f"{user_id}:cc_due",
-                    obligation_type="credit_card_due",
-                    description=f"Credit card minimum due across {profile.credit_cards} card(s)",
-                    amount=min_due,
-                    due_date=None,          # Not stored — user must check card statement
-                    status="upcoming",
-                    source="estimated",
-                )
+    for loan in loans:
+        emi_amount = float(loan.get("emi") or 0.0)
+        due_str = str(loan["due_date"]) if loan.get("due_date") else None
+        status_val = str(loan.get("status") or "upcoming")
+        lender = loan.get("lender_name") or loan.get("loan_type") or "Loan"
+        obligations.append(
+            Obligation(
+                obligation_id=f"{user_id}:loan:{loan.get('id')}",
+                obligation_type="emi",
+                description=f"{lender} ({loan.get('loan_type') or 'EMI'})",
+                amount=round(emi_amount, 2),
+                due_date=due_str,
+                status=status_val,
+                source="user_provided",
             )
-            total_monthly += min_due
+        )
+        total_monthly += emi_amount
+        if due_str and status_val != "paid" and (next_due_date is None or due_str < next_due_date):
+            next_due_date = due_str
 
-        # Active loan EMI (placeholder — actual EMI not stored in Phase 1 schema)
-        if profile.active_loans and profile.active_loans.lower() != "none":
-            obligations.append(
-                Obligation(
-                    obligation_id=f"{user_id}:loan_emi",
-                    obligation_type="emi",
-                    description=f"Active loan EMI: {profile.active_loans}",
-                    amount=0.0,             # Actual EMI not in schema yet
-                    due_date=None,
-                    status="upcoming",
-                    source="user_provided",
-                )
+    total_card_balance = (
+        sum(float(c.get("outstanding_balance") or 0.0) for c in cards)
+        if cards
+        else (float(profile.outstanding_balance or 0.0) if profile else 0.0)
+    )
+    card_count = len(cards) if cards else (int(profile.credit_cards or 0) if profile else 0)
+
+    if total_card_balance > 0 and card_count > 0:
+        min_due = round(total_card_balance * 0.05, 2)
+        obligations.append(
+            Obligation(
+                obligation_id=f"{user_id}:cc_due",
+                obligation_type="credit_card_due",
+                description=f"Estimated credit card minimum due across {card_count} card(s)",
+                amount=min_due,
+                due_date=None,
+                status="upcoming",
+                source="estimated",
             )
+        )
+        total_monthly += min_due
 
     return ObligationResponse(
         user_id=user_id,
         obligations=obligations,
-        total_monthly_due=total_monthly,
-        next_due_date=None,
+        total_monthly_due=round(total_monthly, 2),
+        next_due_date=next_due_date,
     )
 
 
@@ -541,7 +691,12 @@ def approve_actions(
         a for a in resumed_state.get("pending_actions", [])
         if a.get("status") == ActionStatus.PENDING
     ]
-    if resumed_state.get("error"):
+    exec_results = resumed_state.get("execution_results", [])
+    has_failed_exec = any(
+        r.get("action_id") in body.action_ids and r.get("status") in ("failed", "safety_blocked", "refused")
+        for r in exec_results
+    )
+    if resumed_state.get("error") or has_failed_exec:
         session_status = "failed"
     elif remaining_unapproved:
         session_status = "awaiting_approval"
@@ -562,7 +717,8 @@ def approve_actions(
     return ApproveResponse(
         thread_id=thread_id,
         approved_action_ids=body.action_ids,
-        message=f"{len(body.action_ids)} action(s) approved and workflow resumed.",
+        message=f"{len(body.action_ids)} action(s) approved and processed.",
+        execution_results=resumed_state.get("execution_results", []),
     )
 
 

@@ -260,8 +260,11 @@ class AnalyzeResponse(BaseModel):
     recommendations: List[str] = Field(default_factory=list)
     weekly_plan: List[str] = Field(default_factory=list)
     ai_summary: str = ""
+    financial_plan: Optional[str] = None
+    recommendations_source: str = "deterministic_fallback"
     priorities: List[str] = Field(default_factory=list)
     precautions: List[str] = Field(default_factory=list)
+    risks_detected: List[str] = Field(default_factory=list)
     # Workflow
     data_freshness: str = "fresh"
     missing_fields: List[str] = Field(default_factory=list)
@@ -309,6 +312,7 @@ class ApproveResponse(BaseModel):
     thread_id: str
     approved_action_ids: List[str]
     message: str
+    execution_results: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class RejectResponse(BaseModel):

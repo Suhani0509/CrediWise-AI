@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { isValidHumanName, resolveDisplayName } from "@/lib/user/userName";
 
 export async function createProfile(data: {
     id: string;
@@ -30,18 +31,34 @@ export async function getProfile() {
 
         if (!user) return null;
 
-        const { data, error } = await supabase
+        const { data } = await supabase
             .from("profiles")
             .select("*")
             .eq("id", user.id)
             .maybeSingle();
 
-        if (data) return data;
+        // Check if database profile exists
+        if (data) {
+            // If the database full_name is corrupted with an email prefix/student ID,
+            // check if auth user metadata contains a valid human name
+            if (!isValidHumanName(data.full_name)) {
+                const metadataName = resolveDisplayName(
+                    null,
+                    (user.user_metadata?.full_name as string) || (user.user_metadata?.name as string)
+                );
+                if (metadataName) {
+                    data.full_name = metadataName;
+                }
+            }
+            return data;
+        }
 
         // Auto-provision a starter profile if row is not found
-        const fallbackName =
-            (user.user_metadata?.full_name as string) ||
-            (user.email ? user.email.split("@")[0] : "CrediWise Member");
+        const validMetadataName = resolveDisplayName(
+            null,
+            (user.user_metadata?.full_name as string) || (user.user_metadata?.name as string)
+        );
+        const fallbackName = validMetadataName || null;
 
         try {
             const { data: created } = await supabase
@@ -93,13 +110,17 @@ export async function getProfile() {
 export async function updateProfile(values: any) {
     const {
         data: { user },
+        error: authError,
     } = await supabase.auth.getUser();
 
-    if (!user) return { data: null, error: { message: "User not authenticated" } };
+    if (authError || !user) return { data: null, error: { message: "User not authenticated" } };
 
     return await supabase
         .from("profiles")
-        .update(values)
+        .update({
+            ...values,
+            updated_at: new Date().toISOString(),
+        })
         .eq("id", user.id)
         .select()
         .single();

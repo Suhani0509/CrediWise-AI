@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-const AGENT_SERVICE_URL = process.env.AGENT_SERVICE_URL || "http://localhost:8000";
+const AGENT_SERVICE_URL = process.env.AGENT_SERVICE_URL || "http://127.0.0.1:8000";
 
 export async function GET(
   req: Request,

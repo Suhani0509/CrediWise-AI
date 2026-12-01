@@ -56,8 +56,20 @@ def append_audit_event(
     if not client:
         return
 
+    # Ensure user_id is a valid UUID matching auth.users before hitting DB
+    import uuid as _uuid
+    try:
+        safe_user_id = str(_uuid.UUID(str(user_id)))
+    except (ValueError, AttributeError, TypeError):
+        logger.debug(
+            "Skipping audit_log DB insert for non-UUID user_id [%s/%s].",
+            thread_id,
+            event_type,
+        )
+        return
+
     payload: Dict[str, Any] = {
-        "user_id": user_id,
+        "user_id": safe_user_id,
         "thread_id": thread_id,
         "node_name": node_name,
         "event_type": event_type,

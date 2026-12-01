@@ -7,11 +7,11 @@ import { CheckCircle2, Circle, Target, Sparkles } from "lucide-react";
 
 interface WeeklyGoalsCardProps {
   goals: string[];
-  healthScore: number;
+  healthScore?: number;
   delay?: number;
 }
 
-export function WeeklyGoalsCard({ goals, healthScore, delay = 0 }: WeeklyGoalsCardProps) {
+export function WeeklyGoalsCard({ goals, healthScore: _healthScore, delay = 0 }: WeeklyGoalsCardProps) {
   const [completedMap, setCompletedMap] = useState<Record<number, boolean>>({});
 
   const toggleGoal = (index: number) => {
@@ -26,40 +26,40 @@ export function WeeklyGoalsCard({ goals, healthScore, delay = 0 }: WeeklyGoalsCa
   const progressPercent = Math.min(100, Math.round((completedCount / totalGoals) * 100));
 
   return (
-    <DashboardCard className="p-6 sm:p-8 flex flex-col justify-between h-full" glowColor="purple" delay={delay}>
+    <DashboardCard className="p-6 sm:p-8 flex flex-col justify-between h-full" delay={delay}>
       {/* Header */}
       <div>
-        <div className="flex items-center justify-between border-b border-white/[0.06] pb-4">
+        <div className="flex items-center justify-between border-b border-[#E2D7C9] pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-fuchsia-500/10 flex items-center justify-center border border-fuchsia-500/20 text-fuchsia-400">
+            <div className="w-10 h-10 rounded-2xl bg-[#EAE1F1] flex items-center justify-center border border-[#E2D7C9] text-[#76558F]">
               <Target size={20} />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-white">
+              <h3 className="text-base sm:text-lg font-bold text-[#302438]">
                 Weekly Financial Habits
               </h3>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[#776F77]">
                 Actionable micro-goals to build your score week-by-week
               </p>
             </div>
           </div>
-          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-300 border border-violet-500/20">
+          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#EAE1F1] text-[#76558F] border border-[#E2D7C9]">
             {completedCount} of {goals.length} Completed
           </span>
         </div>
 
         {/* Progress bar */}
-        <div className="my-5 p-4 rounded-2xl bg-white/[0.02] border border-white/[0.04]">
-          <div className="flex justify-between text-xs text-zinc-400 font-medium mb-2">
+        <div className="my-5 p-4 rounded-2xl bg-[#EAE0D3]/40 border border-[#E2D7C9]">
+          <div className="flex justify-between text-xs text-[#776F77] font-medium mb-2">
             <span>Overall Weekly Target</span>
-            <span className="text-fuchsia-400 font-bold">{progressPercent}%</span>
+            <span className="text-[#76558F] font-bold">{progressPercent}%</span>
           </div>
-          <div className="w-full h-2 rounded-full bg-white/5 overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-[#E2D7C9] overflow-hidden">
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: `${progressPercent}%` }}
               transition={{ duration: 0.5 }}
-              className="h-full rounded-full bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600"
+              className="h-full rounded-full bg-[#76558F]"
             />
           </div>
         </div>
@@ -74,25 +74,25 @@ export function WeeklyGoalsCard({ goals, healthScore, delay = 0 }: WeeklyGoalsCa
                 onClick={() => toggleGoal(index)}
                 className={`flex items-start gap-3 p-3.5 rounded-2xl border transition-all cursor-pointer ${
                   isDone
-                    ? "bg-emerald-500/[0.04] border-emerald-500/30 text-zinc-300"
-                    : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05] text-white"
+                    ? "bg-emerald-50 border-emerald-200 text-[#776F77]"
+                    : "bg-[#EAE0D3]/40 border-[#E2D7C9] hover:bg-[#EAE0D3] text-[#302438]"
                 }`}
               >
                 <button
                   type="button"
-                  className="mt-0.5 text-zinc-400 hover:text-white transition-colors"
+                  className="mt-0.5 text-[#776F77] hover:text-[#302438] transition-colors"
                 >
                   {isDone ? (
-                    <CheckCircle2 size={18} className="text-emerald-400" />
+                    <CheckCircle2 size={18} className="text-emerald-600" />
                   ) : (
-                    <Circle size={18} className="text-zinc-500" />
+                    <Circle size={18} className="text-[#776F77]" />
                   )}
                 </button>
 
                 <div className="flex-1">
                   <p
                     className={`text-xs sm:text-sm font-medium leading-relaxed ${
-                      isDone ? "line-through text-zinc-400" : "text-zinc-200"
+                      isDone ? "line-through text-[#776F77]/70" : "text-[#302438]"
                     }`}
                   >
                     {goal}
@@ -104,9 +104,9 @@ export function WeeklyGoalsCard({ goals, healthScore, delay = 0 }: WeeklyGoalsCa
         </div>
       </div>
 
-      <div className="mt-5 pt-3.5 border-t border-white/[0.06] flex items-center justify-between text-xs text-zinc-400">
+      <div className="mt-5 pt-3.5 border-t border-[#E2D7C9] flex items-center justify-between text-xs text-[#776F77]">
         <span>Click any habit to mark completed</span>
-        <span className="text-fuchsia-400 font-semibold flex items-center gap-1">
+        <span className="text-[#76558F] font-semibold flex items-center gap-1">
           <Sparkles size={12} /> Builds Good Habits
         </span>
       </div>

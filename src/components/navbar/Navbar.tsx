@@ -4,9 +4,7 @@ import Link from "next/link";
 import React, { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { navbarLinks } from "@/constants";
-import { Button } from "@/components/ui/button";
 import { MobileMenu } from "./MobileMenu";
-import { useMagnetic } from "@/hooks/useMagnetic";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -14,30 +12,25 @@ import {
   LayoutDashboard,
   LogOut,
   Sparkles,
-  ShieldCheck,
-  User,
   ArrowRight,
+  Play,
 } from "lucide-react";
+import { useProductTour } from "@/context/ProductTourContext";
 
 export const Navbar: React.FC = () => {
   const [scrolled, setScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
-
-  const magnetic = useMagnetic<HTMLDivElement>();
   const router = useRouter();
-
   const { user, displayName, displayEmail, initials, signOut } = useAuth();
+  const { openTour } = useProductTour();
 
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 20);
     };
 
-    window.addEventListener("scroll", handleScroll, {
-      passive: true,
-    });
-
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
@@ -68,341 +61,147 @@ export const Navbar: React.FC = () => {
   }
 
   return (
-    <motion.header
-      initial={{ opacity: 0, y: -20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: 0.8,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      className="fixed top-0 left-0 right-0 z-50"
-    >
+    <header className="fixed top-0 left-0 right-0 z-50 transition-all duration-300">
       <nav
-        className={`
-          w-full
-          flex
-          items-center
-          justify-between
-          px-6
-          py-4
-          premium-transition
-          ${
-            scrolled
-              ? `
-                border-b
-                border-white/[0.08]
-                bg-[#050816]/85
-                backdrop-blur-2xl
-                shadow-[0_4px_30px_rgba(0,0,0,0.45)]
-              `
-              : `
-                border-b
-                border-transparent
-                bg-transparent
-              `
-          }
-        `}
+        className={`w-full flex items-center justify-between px-6 md:px-12 py-3.5 transition-all duration-300 ${
+          scrolled
+            ? "bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E8E0F0] shadow-sm"
+            : "bg-[#FAF8F5]/80 backdrop-blur-sm border-b border-transparent"
+        }`}
       >
         {/* Logo */}
         <Link
           href={user ? "/dashboard" : "/"}
           className="group flex items-center gap-3"
         >
-          <div
-            className="
-              flex
-              h-10
-              w-10
-              items-center
-              justify-center
-              rounded-xl
-              bg-gradient-to-br
-              from-violet-500
-              via-purple-500
-              to-fuchsia-500
-              text-white
-              font-bold
-              glow-button
-              premium-transition
-              group-hover:rotate-6
-              group-hover:scale-110
-            "
-          >
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-700 text-white font-black text-sm shadow-sm transition-transform group-hover:scale-105">
             C
           </div>
 
           <div className="flex flex-col">
-            <span className="text-lg font-semibold text-white tracking-tight">
-              CrediWise AI
+            <span className="text-base font-bold text-[#1C1028] tracking-tight">
+              CrediWise <span className="text-violet-700">AI</span>
             </span>
-
-            <span className="text-[10px] uppercase tracking-[0.25em] text-zinc-500">
-              Financial OS
+            <span className="text-[10px] uppercase tracking-[0.2em] text-[#7A6E8A] font-semibold">
+              Credit OS
             </span>
           </div>
         </Link>
 
         {/* Desktop Links */}
-        <ul className="hidden md:flex items-center gap-10">
+        <ul className="hidden md:flex items-center gap-8">
           {navbarLinks.map((link) => (
             <li key={link.id}>
-              <Link
+              <a
                 href={link.href}
-                className="
-                  group
-                  relative
-                  text-sm
-                  text-zinc-400
-                  premium-transition
-                  hover:text-white
-                "
+                className="text-sm font-medium text-[#4A4458] hover:text-violet-700 transition-colors"
               >
                 {link.title}
-
-                <span
-                  className="
-                    absolute
-                    left-0
-                    -bottom-1
-                    h-px
-                    w-0
-                    bg-gradient-to-r
-                    from-violet-500
-                    to-fuchsia-500
-                    premium-transition
-                    group-hover:w-full
-                  "
-                />
-              </Link>
+              </a>
             </li>
           ))}
         </ul>
 
         {/* Desktop Auth Controls */}
         <div className="hidden md:flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => openTour(1)}
+            className="h-10 px-3.5 flex items-center justify-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50/80 hover:bg-violet-100 text-xs font-bold text-violet-700 transition-colors shadow-2xs cursor-pointer"
+          >
+            <Play size={12} className="fill-violet-700 text-violet-700" />
+            <span>Take a Tour</span>
+          </button>
+
           {!user ? (
             <>
-              <Link href="/login">
-                <Button
-                  variant="outline"
-                  className="
-                    h-10
-                    rounded-full
-                    border
-                    border-white/10
-                    bg-white/[0.04]
-                    px-5
-                    text-sm
-                    font-medium
-                    text-zinc-300
-                    backdrop-blur-xl
-                    premium-transition
-                    hover:bg-white/[0.08]
-                    hover:text-white
-                    hover:border-white/20
-                  "
-                >
-                  Sign In
-                </Button>
+              <Link
+                href="/login"
+                className="h-10 px-4 flex items-center justify-center rounded-lg border border-[#D6CDE6] bg-white text-sm font-semibold text-[#1C1028] hover:bg-[#F3EFF9] hover:border-violet-300 transition-colors"
+              >
+                Sign In
               </Link>
 
-              <div
-                ref={magnetic.ref}
-                onMouseMove={magnetic.handleMouseMove}
-                onMouseLeave={magnetic.handleMouseLeave}
+              <Link
+                href="/signup"
+                className="h-10 px-5 flex items-center justify-center rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold transition-colors shadow-sm shadow-violet-200"
               >
-                <Link href="/signup">
-                  <Button
-                    className="
-                      h-10
-                      rounded-full
-                      bg-gradient-to-r
-                      from-violet-600
-                      via-purple-600
-                      to-fuchsia-600
-                      px-6
-                      text-sm
-                      font-medium
-                      text-white
-                      glow-button
-                      premium-transition
-                      hover:scale-[1.03]
-                      hover:shadow-[0_0_60px_rgba(168,85,247,0.45)]
-                    "
-                  >
-                    Get Started
-                  </Button>
-                </Link>
-              </div>
+                Get Started
+              </Link>
             </>
           ) : (
             <div className="flex items-center gap-3 relative" ref={profileMenuRef}>
-              {/* Quick Dashboard Link */}
-              <Link href="/dashboard">
-                <Button
-                  variant="outline"
-                  className="
-                    h-10
-                    rounded-full
-                    border
-                    border-violet-500/30
-                    bg-violet-500/10
-                    px-4
-                    text-xs
-                    font-semibold
-                    text-violet-300
-                    hover:bg-violet-500/20
-                    hover:text-white
-                    gap-2
-                    transition-all
-                  "
-                >
-                  <LayoutDashboard size={14} />
-                  <span>Dashboard</span>
-                </Button>
+              <Link
+                href="/dashboard"
+                className="h-9 px-4 flex items-center justify-center gap-2 rounded-lg bg-violet-50 border border-violet-200 text-xs font-semibold text-violet-700 hover:bg-violet-100 transition-colors"
+              >
+                <LayoutDashboard size={14} />
+                <span>Dashboard</span>
               </Link>
 
-              {/* Profile Capsule & Proof of Login */}
               <button
                 onClick={() => setProfileOpen((prev) => !prev)}
-                className="
-                  flex
-                  items-center
-                  gap-2.5
-                  py-1.5
-                  pl-1.5
-                  pr-3.5
-                  rounded-full
-                  border
-                  border-white/[0.1]
-                  bg-white/[0.05]
-                  hover:bg-white/[0.09]
-                  hover:border-violet-500/30
-                  transition-all
-                  cursor-pointer
-                  group
-                "
+                className="flex items-center gap-2.5 py-1 pl-1 pr-3 rounded-full border border-[#E8E0F0] bg-white hover:border-violet-300 transition-all cursor-pointer"
               >
-                {/* Avatar with Active Online Status */}
-                <div className="relative">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-600 flex items-center justify-center text-xs font-bold text-white shadow-md shadow-violet-500/25">
-                    {initials}
-                  </div>
-                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-[#050816] shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                <div className="w-7 h-7 rounded-full bg-violet-700 flex items-center justify-center text-xs font-bold text-white">
+                  {initials}
                 </div>
-
-                {/* User info snippet */}
-                <div className="text-left hidden lg:block">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-white truncate max-w-[110px]">
-                      {displayName}
-                    </span>
-                    <span className="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                      LIVE
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-zinc-400 block truncate max-w-[120px]">
-                    {displayEmail}
-                  </span>
-                </div>
-
+                <span className="text-xs font-semibold text-[#1C1028] max-w-[100px] truncate">
+                  {displayName}
+                </span>
                 <ChevronDown
                   size={14}
-                  className={`text-zinc-400 group-hover:text-white transition-transform duration-200 ${
+                  className={`text-[#7A6E8A] transition-transform duration-200 ${
                     profileOpen ? "rotate-180" : ""
                   }`}
                 />
               </button>
 
-              {/* Dropdown Menu */}
               <AnimatePresence>
                 {profileOpen && (
                   <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                    transition={{ duration: 0.18, ease: "easeOut" }}
-                    className="
-                      absolute
-                      right-0
-                      top-12
-                      w-72
-                      rounded-2xl
-                      border
-                      border-white/[0.1]
-                      bg-[#090b1c]/95
-                      backdrop-blur-3xl
-                      p-2.5
-                      shadow-[0_20px_60px_rgba(0,0,0,0.6)]
-                      z-50
-                    "
+                    exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 top-12 w-64 rounded-xl border border-[#E8E0F0] bg-white p-2 shadow-lg shadow-violet-100/80 z-50"
                   >
-                    {/* User Proof Card Header */}
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.05] mb-2">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-600 flex items-center justify-center text-sm font-bold text-white shadow-lg shadow-violet-500/30 shrink-0">
-                          {initials}
-                        </div>
-                        <div className="overflow-hidden">
-                          <p className="text-sm font-bold text-white truncate">
-                            {displayName}
-                          </p>
-                          <p className="text-xs text-zinc-400 truncate">
-                            {displayEmail}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Verified Badge */}
-                      <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
-                        <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Authenticated Session
-                        </span>
-                        <span className="text-zinc-500 font-mono text-[10px]">
-                          {user.id.slice(0, 8)}...
-                        </span>
-                      </div>
+                    <div className="p-3 rounded-lg bg-[#FAF8F5] mb-2 border border-[#F0EBF8]">
+                      <p className="text-xs font-bold text-[#1C1028] truncate">{displayName}</p>
+                      <p className="text-[11px] text-[#7A6E8A] truncate">{displayEmail}</p>
                     </div>
 
-                    {/* Navigation Items */}
                     <div className="space-y-1">
                       <Link
                         href="/dashboard"
                         onClick={() => setProfileOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#4A4458] hover:bg-violet-50 hover:text-violet-700 transition-colors"
                       >
-                        <LayoutDashboard size={15} className="text-violet-400" />
+                        <LayoutDashboard size={14} className="text-violet-600" />
                         <span>Financial Dashboard</span>
                       </Link>
 
                       <Link
                         href="/onboarding"
                         onClick={() => setProfileOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#4A4458] hover:bg-violet-50 hover:text-violet-700 transition-colors"
                       >
-                        <Sparkles size={15} className="text-fuchsia-400" />
-                        <span>Update Financial Profile</span>
+                        <Sparkles size={14} className="text-violet-600" />
+                        <span>Edit Financial Profile</span>
                       </Link>
-
-                      <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400">
-                        <ShieldCheck size={15} className="text-emerald-400" />
-                        <span>256-Bit SSL Encrypted</span>
-                      </div>
                     </div>
 
-                    <div className="my-1.5 border-t border-white/[0.06]" />
+                    <div className="my-1 border-t border-[#F0EBF8]" />
 
-                    {/* Sign Out Button */}
                     <button
                       onClick={handleLogout}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-white hover:bg-rose-500/20 border border-transparent hover:border-rose-500/30 transition-all cursor-pointer"
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
-                        <LogOut size={15} />
-                        <span>Sign Out of CrediWise</span>
+                        <LogOut size={14} />
+                        <span>Sign Out</span>
                       </span>
-                      <ArrowRight size={13} className="opacity-70" />
+                      <ArrowRight size={12} />
                     </button>
                   </motion.div>
                 )}
@@ -411,9 +210,9 @@ export const Navbar: React.FC = () => {
           )}
         </div>
 
-        {/* Mobile */}
+        {/* Mobile menu */}
         <MobileMenu />
       </nav>
-    </motion.header>
+    </header>
   );
 };

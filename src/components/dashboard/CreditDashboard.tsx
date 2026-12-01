@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 
 import { DashboardHeader } from "./DashboardHeader";
 import { DashboardGrid } from "./DashboardGrid";
+import { AICoachDrawer } from "./AICoachDrawer";
+import { RepaymentPlannerModal } from "./RepaymentPlannerModal";
+import { AskRollieBubble } from "@/components/chat/AskRollieBubble";
 
 import { useRouter } from "next/navigation";
 import { getProfile } from "@/services/profile/profile";
@@ -23,16 +26,28 @@ export interface AgentAnalysisResult {
   health_score: number;
   loan_readiness: number;
   utilization: number;
+  metrics?: {
+    debt_ratio_pct?: number;
+    credit_age_years?: number;
+    payment_score?: number;
+    dti?: { dti_pct?: number | null; is_available?: boolean };
+  } | null;
   recommendations: string[];
   weekly_plan: string[];
   priorities: string[];
   precautions: string[];
+  risks_detected?: string[];
+  recommendations_source?: string;
   ai_summary: string;
+  financial_plan?: string;
   pending_approval_count: number;
   pending_actions?: PendingAction[];
   saved_to_db: boolean;
   data_freshness: string;
   missing_fields: string[];
+  service_offline?: boolean;
+  is_stale?: boolean;
+  offline_reason?: string;
   error?: string;
 }
 
@@ -48,6 +63,10 @@ export function CreditDashboard() {
   const router = useRouter();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // UI state for slide-in drawer and schedule modal
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
 
   // Agent state
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("idle");
@@ -125,7 +144,79 @@ export function CreditDashboard() {
     setAgentStatus("complete");
   }, []);
 
+  // Initialize or reload agent state (retrieves existing session unless forceReanalyze is true)
+  const initAgentState = useCallback(async (forceReanalyze: boolean = false) => {
+    setAgentError(null);
+
+    if (!forceReanalyze) {
+      try {
+        setAgentStatus("analyzing");
+        const res = await fetch("/api/agent/latest");
+        if (res.ok) {
+          const data: AgentAnalysisResult & { found?: boolean } = await res.json();
+          if (data && data.found && data.thread_id) {
+            // If underlying loans/cards/profile changed since last analysis and service is online, re-run
+            if (data.is_stale && !data.service_offline) {
+              runAgentAnalysis();
+              return;
+            }
+
+            setAgentResult(data);
+
+            // Preserve previously saved analysis during outages, but clearly surface offline error + retry
+            if (data.service_offline) {
+              setAgentError(
+                "Python agent microservice unavailable — showing previously saved analysis."
+              );
+              setAgentStatus("offline");
+              return;
+            }
+
+            const hasPending =
+              data.pending_approval_count > 0 &&
+              data.pending_actions &&
+              data.pending_actions.some((a: PendingAction) => a.status === "pending");
+
+            if (hasPending) {
+              setAgentStatus("awaiting_approval");
+            } else {
+              setAgentStatus("complete");
+            }
+            return;
+          }
+        } else if (res.status === 503) {
+          const err = await res.json().catch(() => ({}));
+          setAgentError(err.error || "Python agent microservice unavailable");
+          setAgentStatus("offline");
+          return;
+        }
+      } catch (err: unknown) {
+        console.warn("[CreditDashboard] Could not retrieve existing session:", err);
+      }
+    }
+
+    // Fall back to running a new analysis if no existing session or if re-analysis requested
+    runAgentAnalysis();
+  }, [runAgentAnalysis]);
+
+  const refreshDashboardData = useCallback(async () => {
+    try {
+      const data = await getDashboardData();
+      setDashboard(data);
+      // Trigger fresh LangGraph analysis whenever loans/financial records change
+      initAgentState(true);
+    } catch (err) {
+      console.warn("[CreditDashboard] Failed to refresh dashboard data:", err);
+    }
+  }, [initAgentState]);
+
+  // Guard against React Strict Mode double-invoking mount effect
+  const hasInitialized = useRef(false);
+
   useEffect(() => {
+    if (hasInitialized.current) return;
+    hasInitialized.current = true;
+
     async function loadDashboard() {
       // 1. Check if user has provided required financial data
       const profile = await getProfile();
@@ -139,19 +230,27 @@ export function CreditDashboard() {
       setDashboard(data);
       setLoading(false);
 
-      // 3. Fire agent analysis in background (non-blocking)
-      runAgentAnalysis();
+      // 3. Check if onboarding explicitly requested a fresh agent run
+      let force = false;
+      if (typeof window !== "undefined") {
+        force = window.sessionStorage.getItem("crediwise_force_reanalyze") === "1";
+        if (force) {
+          window.sessionStorage.removeItem("crediwise_force_reanalyze");
+        }
+      }
+
+      initAgentState(force);
     }
 
     loadDashboard();
-  }, [router, runAgentAnalysis]);
+  }, [router, initAgentState]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#050816] flex flex-col items-center justify-center text-white gap-4">
-        <div className="w-10 h-10 border-2 border-violet-500/20 border-t-violet-500 rounded-full animate-spin" />
-        <p className="text-sm text-zinc-400 font-medium tracking-wide animate-pulse">
-          Loading Financial Operating System...
+      <div className="min-h-screen bg-[#F3EDE3] flex flex-col items-center justify-center text-[#302438] gap-4">
+        <div className="w-10 h-10 border-2 border-[#E2D7C9] border-t-[#76558F] rounded-full animate-spin" />
+        <p className="text-sm text-[#776F77] font-medium tracking-wide animate-pulse">
+          Loading your financial overview...
         </p>
       </div>
     );
@@ -159,20 +258,20 @@ export function CreditDashboard() {
 
   if (!dashboard) {
     return (
-      <div className="min-h-screen bg-[#050816] flex flex-col items-center justify-center px-4 text-center">
-        <div className="max-w-md w-full p-8 rounded-3xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-2xl shadow-2xl">
-          <div className="w-12 h-12 rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mx-auto mb-4 text-violet-400">
+      <div className="min-h-screen bg-[#F3EDE3] flex flex-col items-center justify-center px-4 text-center">
+        <div className="max-w-md w-full p-8 rounded-3xl border border-[#E2D7C9] bg-[#FAF6EF] shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-[#EAE1F1] border border-[#E2D7C9] flex items-center justify-center mx-auto mb-4 text-[#76558F]">
             <span className="text-xl">⚠️</span>
           </div>
-          <h2 className="text-xl font-bold text-white mb-2">Session Required</h2>
-          <p className="text-sm text-zinc-400 mb-6">
+          <h2 className="text-xl font-bold text-[#302438] mb-2 font-heading">Session Required</h2>
+          <p className="text-sm text-[#776F77] mb-6">
             Please sign in to access your real-time financial intelligence dashboard.
           </p>
           <a
             href="/login"
-            className="inline-flex items-center justify-center w-full py-3 px-6 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white font-semibold text-sm shadow-lg shadow-violet-500/25 hover:shadow-violet-500/40 transition-all"
+            className="inline-flex items-center justify-center w-full py-3 px-6 rounded-xl bg-[#76558F] hover:bg-[#634579] text-white font-semibold text-sm shadow-xs transition-all"
           >
-            Sign In to CrediWise AI
+            Sign In to CrediWise
           </a>
         </div>
       </div>
@@ -180,16 +279,7 @@ export function CreditDashboard() {
   }
 
   return (
-    <main className="min-h-screen bg-[#09090F] relative overflow-x-hidden text-white font-sans antialiased">
-      {/* Sleek Aurora/Orbs background */}
-      <div
-        className="fixed inset-0 pointer-events-none z-0 opacity-40"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 10% 20%, rgba(124,58,237,0.06) 0%, transparent 40%), radial-gradient(circle at 90% 80%, rgba(217,70,239,0.06) 0%, transparent 40%)",
-        }}
-      />
-
+    <main className="min-h-screen bg-[#F3EDE3] relative overflow-x-hidden text-[#302438] font-sans antialiased">
       <div className="relative z-10 flex flex-col min-h-screen justify-between">
         <div>
           <DashboardHeader
@@ -207,23 +297,48 @@ export function CreditDashboard() {
             executionResults={executionResults}
             onApproved={handleApproved}
             onRejected={handleRejected}
-            onRetryAgent={runAgentAnalysis}
+            onRetryAgent={() => initAgentState(true)}
+            onOpenChat={() => setIsChatOpen(true)}
+            onOpenSchedule={() => setIsScheduleOpen(true)}
           />
         </div>
 
-        <footer className="relative z-10 border-t border-white/[0.04] px-8 py-8 mt-12 bg-white/[0.01]">
+        {/* ─── SLIDE-IN ASK ROLLIE DRAWER (Desktop right slide-in, Mobile full screen) ─── */}
+        <AICoachDrawer
+          isOpen={isChatOpen}
+          onClose={() => setIsChatOpen(false)}
+          dashboard={dashboard}
+          agentResult={agentResult}
+        />
+
+        {/* ─── FLOATING ASK ROLLIE BUBBLE (Bottom-Right Corner) ─── */}
+        <AskRollieBubble
+          onClick={() => setIsChatOpen(true)}
+          isOpen={isChatOpen}
+          dashboard={dashboard}
+        />
+
+        {/* ─── REPAYMENT PLANNER MODAL ─── */}
+        <RepaymentPlannerModal
+          isOpen={isScheduleOpen}
+          onClose={() => setIsScheduleOpen(false)}
+          onLoansUpdated={refreshDashboardData}
+          fallbackActiveLoans={dashboard.activeLoans}
+        />
+
+        <footer className="relative z-10 border-t border-[#E2D7C9] px-8 py-8 mt-12 bg-[#FAF6EF]">
           <div className="w-full max-w-[1400px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="text-sm font-black tracking-widest text-white uppercase">
-              CrediWise <span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">AI</span>
+            <span className="text-sm font-bold tracking-wider text-[#302438] uppercase">
+              CrediWise <span className="text-[#76558F]">AI</span>
             </span>
 
-            <p className="text-xs text-zinc-500 font-medium">
-              AI Financial Operating System · © 2026 Suhani
+            <p className="text-xs text-[#776F77] font-medium">
+              AI Financial Operating System · © 2026 CrediWise AI
             </p>
 
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/5 border border-[#10B981]/15">
-              <div className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
-              <span className="text-[10px] text-[#10B981] font-bold uppercase tracking-wider">
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAE1F1] border border-[#E2D7C9]">
+              <div className="w-1.5 h-1.5 rounded-full bg-[#76558F] animate-pulse" />
+              <span className="text-[10px] text-[#76558F] font-bold uppercase tracking-wider">
                 All systems operational
               </span>
             </div>

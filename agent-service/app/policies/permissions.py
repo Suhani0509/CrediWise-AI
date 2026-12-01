@@ -28,6 +28,10 @@ ACTION_PERMISSIONS: Dict[str, PermissionLevel] = {
     # Scheduling
     "schedule_reminder": PermissionLevel.REQUIRES_APPROVAL,
 
+    # Financial recommendations (advice only — no transaction)
+    "financial_recommendation": PermissionLevel.REQUIRES_APPROVAL,
+    "reduce_utilization": PermissionLevel.REQUIRES_APPROVAL,
+
     # Financial actions — PROHIBITED until integrations are registered
     "initiate_payment": PermissionLevel.PROHIBITED,
     "initiate_investment": PermissionLevel.PROHIBITED,

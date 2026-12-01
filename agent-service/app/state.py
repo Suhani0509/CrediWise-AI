@@ -68,8 +68,11 @@ class AgentState(TypedDict, total=False):
     # ── Profile ───────────────────────────────────────────────────────────────
     # Imported here to avoid circular import at graph compile time
     profile: Optional[Any]              # ProfileData (from app.models.schemas)
+    loans: List[Dict[str, Any]]         # Raw rows from public.loans
+    credit_cards: List[Dict[str, Any]]  # Raw rows from public.credit_cards
     data_freshness: DataFreshness
     missing_fields: List[str]           # field names that are absent or zero
+    validation_warnings: List[str]      # non-fatal inconsistencies from validate_data
 
     # ── Financial metrics ─────────────────────────────────────────────────────
     metrics: Optional[Any]             # FinancialMetrics

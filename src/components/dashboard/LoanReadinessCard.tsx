@@ -6,8 +6,6 @@ import {
   Home,
   Car,
   GraduationCap,
-  CheckCircle,
-  AlertTriangle,
   ShieldCheck,
 } from "lucide-react";
 
@@ -15,7 +13,7 @@ interface LoanReadinessCardProps {
   loanReadiness: number;
   monthlyIncome: number;
   activeLoans: string;
-  healthScore: number;
+  healthScore?: number;
   utilization: number;
   delay?: number;
 }
@@ -24,7 +22,7 @@ export function LoanReadinessCard({
   loanReadiness,
   monthlyIncome,
   activeLoans,
-  healthScore,
+  healthScore: _healthScore,
   utilization,
   delay = 0,
 }: LoanReadinessCardProps) {
@@ -60,31 +58,31 @@ export function LoanReadinessCard({
   ];
 
   function getStatus(score: number) {
-    if (score >= 80) return { label: "Pre-Approved", color: "text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/20" };
-    if (score >= 65) return { label: "Eligible", color: "text-blue-400", bg: "bg-blue-500/10", border: "border-blue-500/20" };
-    if (score >= 50) return { label: "Needs Work", color: "text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/20" };
-    return { label: "High Risk", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" };
+    if (score >= 80) return { label: "Pre-Approved", color: "text-emerald-800", bg: "bg-emerald-100", border: "border-emerald-300" };
+    if (score >= 65) return { label: "Eligible", color: "text-blue-800", bg: "bg-blue-100", border: "border-blue-300" };
+    if (score >= 50) return { label: "Needs Work", color: "text-amber-800", bg: "bg-amber-100", border: "border-amber-300" };
+    return { label: "High Risk", color: "text-red-800", bg: "bg-red-100", border: "border-red-300" };
   }
 
   return (
-    <DashboardCard className="p-6 sm:p-8 flex flex-col justify-between h-full" glowColor="green" delay={delay}>
+    <DashboardCard className="p-6 sm:p-8 flex flex-col justify-between h-full" delay={delay}>
       {/* Header */}
       <div>
-        <div className="flex items-center justify-between border-b border-white/[0.06] pb-4">
+        <div className="flex items-center justify-between border-b border-[#E2D7C9] pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 text-emerald-400">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-100 flex items-center justify-center border border-emerald-200 text-emerald-700">
               <ShieldCheck size={20} />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-white">
+              <h3 className="text-base sm:text-lg font-bold text-[#302438]">
                 Bank Loan Eligibility
               </h3>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[#776F77]">
                 AI borrowing capacity estimate based on current leverage
               </p>
             </div>
           </div>
-          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-white/[0.04] text-zinc-300 border border-white/[0.08] capitalize">
+          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#EAE0D3]/60 text-[#302438] border border-[#E2D7C9] capitalize">
             Active: {activeLoans || "None"}
           </span>
         </div>
@@ -96,7 +94,7 @@ export function LoanReadinessCard({
             const status = getStatus(loan.readiness);
 
             return (
-              <div key={loan.type} className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.04] hover:bg-white/[0.04] transition-all">
+              <div key={loan.type} className="p-3.5 rounded-2xl bg-[#EAE0D3]/40 border border-[#E2D7C9] hover:bg-[#EAE0D3] transition-all">
                 <div className="flex justify-between items-center mb-2">
                   <div className="flex items-center gap-2.5">
                     <div
@@ -106,11 +104,11 @@ export function LoanReadinessCard({
                       <Icon size={16} style={{ color: loan.color }} />
                     </div>
                     <div>
-                      <span className="text-sm font-bold text-white block leading-tight">
+                      <span className="text-sm font-bold text-[#302438] block leading-tight">
                         {loan.type}
                       </span>
-                      <span className="text-xs text-zinc-400 block mt-0.5">
-                        Capacity: <strong className="text-white">{loan.eligible}</strong>
+                      <span className="text-xs text-[#776F77] block mt-0.5">
+                        Capacity: <strong className="text-[#302438]">{loan.eligible}</strong>
                       </span>
                     </div>
                   </div>
@@ -119,14 +117,14 @@ export function LoanReadinessCard({
                     <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${status.bg} ${status.color} ${status.border}`}>
                       {status.label}
                     </span>
-                    <span className="text-sm font-black text-white">
+                    <span className="text-sm font-black text-[#302438]">
                       {loan.readiness}%
                     </span>
                   </div>
                 </div>
 
                 {/* Clean Progress Bar */}
-                <div className="w-full h-1.5 rounded-full bg-white/5 overflow-hidden mt-2">
+                <div className="w-full h-1.5 rounded-full bg-[#E2D7C9] overflow-hidden mt-2">
                   <motion.div
                     initial={{ width: 0 }}
                     whileInView={{ width: `${loan.readiness}%` }}
@@ -147,9 +145,9 @@ export function LoanReadinessCard({
       </div>
 
       {/* Footer Summary */}
-      <div className="mt-4 pt-3.5 border-t border-white/[0.06] flex items-center justify-between text-xs text-zinc-400">
-        <span>Overall Loan Readiness: <strong className="text-white">{loanReadiness}%</strong></span>
-        <span>Utilization: <strong className={utilization > 30 ? "text-amber-400" : "text-emerald-400"}>{utilization}%</strong></span>
+      <div className="mt-4 pt-3.5 border-t border-[#E2D7C9] flex items-center justify-between text-xs text-[#776F77]">
+        <span>Overall Loan Readiness: <strong className="text-[#302438]">{loanReadiness}%</strong></span>
+        <span>Utilization: <strong className={utilization > 30 ? "text-amber-800" : "text-emerald-800"}>{utilization}%</strong></span>
       </div>
     </DashboardCard>
   );

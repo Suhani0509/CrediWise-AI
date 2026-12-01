@@ -1,15 +1,20 @@
 """
-app/nodes/load_profile.py — Node 1: load and normalise the user's financial profile.
+app/nodes/load_profile.py — Node 1: load and normalise the user's financial profile,
+loans, and credit cards from Supabase (or profile_override in dev/tests).
 """
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, List
 
-from app.models.schemas import ProfileData
+from app.models.schemas import DebtAccount, DebtType, ProfileData
 from app.services.audit_log import append_audit_event
-from app.services.data_access import fetch_profile
+from app.services.data_access import (
+    fetch_credit_cards_for_user,
+    fetch_loans_for_user,
+    fetch_profile,
+)
 from app.state import AgentState, DataFreshness
 
 logger = logging.getLogger("node.load_profile")
@@ -36,15 +41,65 @@ def _assess_freshness(updated_at: Any) -> DataFreshness:
         return DataFreshness.MISSING
 
 
+def _map_loan_type(raw_type: Any) -> str:
+    val = str(raw_type or "").lower()
+    if "home" in val:
+        return DebtType.HOME_LOAN.value
+    if "car" in val or "vehicle" in val or "auto" in val:
+        return DebtType.AUTO_LOAN.value
+    if "education" in val:
+        return DebtType.EDUCATION_LOAN.value
+    if "personal" in val:
+        return DebtType.PERSONAL_LOAN.value
+    if "credit card" in val:
+        return DebtType.CREDIT_CARD.value
+    return DebtType.OTHER.value
+
+
+def _build_debt_accounts(
+    cards: List[Dict[str, Any]],
+    loans: List[Dict[str, Any]],
+) -> List[DebtAccount]:
+    accounts: List[DebtAccount] = []
+    for c in cards:
+        accounts.append(
+            DebtAccount(
+                account_id=str(c.get("id") or f"card-{len(accounts)+1}"),
+                debt_type=DebtType.CREDIT_CARD.value,
+                name=c.get("bank_name") or "Credit Card",
+                balance=float(c.get("outstanding_balance") or 0.0),
+                min_payment=0.0,  # Minimum due is not stored in credit_cards table
+                apr=float(c["interest_rate"]) if c.get("interest_rate") is not None else None,
+                credit_limit=float(c.get("credit_limit") or 0.0),
+            )
+        )
+    for l in loans:
+        rem = l.get("remaining_amount")
+        prin = l.get("principal")
+        bal = float(rem if rem is not None else (prin if prin is not None else 0.0))
+        accounts.append(
+            DebtAccount(
+                account_id=str(l.get("id") or f"loan-{len(accounts)+1}"),
+                debt_type=_map_loan_type(l.get("loan_type")),
+                name=l.get("lender_name") or l.get("loan_type") or "Loan",
+                balance=bal,
+                min_payment=float(l.get("emi") or 0.0),
+                apr=float(l["interest_rate"]) if l.get("interest_rate") is not None else None,
+                due_date=str(l["due_date"]) if l.get("due_date") else None,
+            )
+        )
+    return accounts
+
+
 def node_load_profile(state: AgentState) -> Dict[str, Any]:
     """
-    Node 1 — fetches the user profile from Supabase or uses profile_override.
+    Node 1 — fetches the user profile, credit cards, and loans from Supabase
+    (or uses profile_override in dev/tests).
 
     SAFETY:
       - user_id is taken from state (set by auth middleware from JWT).
       - profile_override is only allowed in development for testing.
-      - A fallback minimal profile is created if all sources fail, so the
-        graph can proceed to return a meaningful error message rather than crash.
+      - Never fabricates missing expenses or debt obligations.
     """
     user_id = state.get("user_id", "")
     thread_id = state.get("thread_id", "")
@@ -55,10 +110,12 @@ def node_load_profile(state: AgentState) -> Dict[str, Any]:
         thread_id=thread_id,
         event_type="node_start",
         node_name="load_profile",
-        message="Loading user financial profile.",
+        message="Loading user financial profile, credit cards, and loans.",
     )
 
     profile: ProfileData | None = None
+    cards: List[Dict[str, Any]] = []
+    loans: List[Dict[str, Any]] = []
 
     if override:
         try:
@@ -94,17 +151,35 @@ def node_load_profile(state: AgentState) -> Dict[str, Any]:
                 expenses=override.get("expenses"),
                 debt_accounts=override.get("debt_accounts"),
             )
+            loans = override.get("loans") or []
+            cards = override.get("credit_cards_records") or []
         except Exception as exc:
             logger.warning("Failed to parse profile_override: %s", exc)
 
     if not profile and user_id:
         profile = fetch_profile(user_id)
+        cards = fetch_credit_cards_for_user(user_id)
+        loans = fetch_loans_for_user(user_id)
+
+        if profile:
+            if cards:
+                profile.credit_cards = len(cards)
+                profile.credit_limit = sum(float(c.get("credit_limit") or 0.0) for c in cards)
+                profile.outstanding_balance = sum(
+                    float(c.get("outstanding_balance") or 0.0) for c in cards
+                )
+            if loans and (not profile.active_loans or profile.active_loans.lower() == "none"):
+                profile.active_loans = ", ".join(
+                    str(l.get("lender_name") or l.get("loan_type") or "Loan")
+                    for l in loans
+                )
+            if not profile.debt_accounts and (cards or loans):
+                profile.debt_accounts = _build_debt_accounts(cards, loans)
 
     freshness = DataFreshness.MISSING
     if profile:
         freshness = _assess_freshness(profile.updated_at)
     else:
-        # Fallback: empty profile so downstream nodes can still run safely
         profile = ProfileData(
             id=user_id or "anonymous",
             full_name="User",
@@ -119,10 +194,15 @@ def node_load_profile(state: AgentState) -> Dict[str, Any]:
         thread_id=thread_id,
         event_type="node_end",
         node_name="load_profile",
-        message=f"Profile loaded. Freshness: {freshness.value}.",
+        message=(
+            f"Profile loaded (Freshness: {freshness.value}, "
+            f"Cards: {len(cards)}, Loans: {len(loans)})."
+        ),
     )
 
     return {
         "profile": profile,
+        "loans": loans,
+        "credit_cards": cards,
         "data_freshness": freshness,
     }

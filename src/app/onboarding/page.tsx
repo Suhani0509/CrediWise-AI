@@ -21,9 +21,32 @@ import { useRouter } from "next/navigation";
 import { calculateCreditScore, type CreditResult } from "@/lib/credit-score";
 import { saveAnalysis } from "@/services/analysis";
 import { getProfile, updateProfile } from "@/services/profile/profile";
+import {
+  getUserCreditCards,
+  syncUserCreditCards,
+  type UpsertCreditCardInput,
+} from "@/services/creditCards/creditCardService";
+import { addLoan, getUserLoans, type LoanType, type UserLoan } from "@/services/loans/loanService";
 import { useAuth } from "@/hooks/useAuth";
 
 // ─── Step Types ────────────────────────────────────────────────────────────
+
+interface CardDraft {
+  id?: string;
+  bank_name: string;
+  credit_limit: string;
+  outstanding_balance: string;
+  interest_rate: string;
+}
+
+interface LoanDraft {
+  lender_name: string;
+  loan_type: LoanType;
+  emi: string;
+  due_date: string;
+  interest_rate: string;
+  principal: string;
+}
 
 interface StepData {
   monthlyIncome: string;
@@ -34,6 +57,13 @@ interface StepData {
   existingLoans: string;
   missedPayments: string;
   hardEnquiries: string;
+}
+
+function mapCategoryToLoanType(category: string): LoanType {
+  if (category.includes("Home")) return "Home";
+  if (category.includes("Car") || category.includes("Auto")) return "Vehicle";
+  if (category.includes("Education")) return "Education";
+  return "Personal";
 }
 
 const STEPS = [
@@ -55,7 +85,7 @@ export default function OnboardingPage() {
   const [data, setData] = useState<StepData>({
     monthlyIncome: "85000",
     employment: "salaried",
-    creditCards: "2",
+    creditCards: "1",
     creditLimit: "150000",
     outstandingBalance: "28000",
     existingLoans: "none",
@@ -63,18 +93,71 @@ export default function OnboardingPage() {
     hardEnquiries: "1",
   });
 
-  // Pre-load existing profile data if user already has partial or previous data
+  const [cardDrafts, setCardDrafts] = useState<CardDraft[]>([
+    { bank_name: "", credit_limit: "150000", outstanding_balance: "28000", interest_rate: "" },
+  ]);
+  const [savedLoans, setSavedLoans] = useState<UserLoan[]>([]);
+  const [loanDraft, setLoanDraft] = useState<LoanDraft>({
+    lender_name: "",
+    loan_type: "Personal",
+    emi: "",
+    due_date: "",
+    interest_rate: "",
+    principal: "",
+  });
+
+  // Pre-load existing profile, credit cards, and loans if user already has saved data
   useEffect(() => {
     async function fetchInitialData() {
       try {
-        const profile = await getProfile();
+        const [profile, cardsRes, loansList] = await Promise.all([
+          getProfile(),
+          getUserCreditCards(),
+          getUserLoans(),
+        ]);
+
+        if (loansList?.length) {
+          setSavedLoans(loansList);
+        }
+
+        if (cardsRes.cards.length > 0) {
+          setCardDrafts(
+            cardsRes.cards.map((c) => ({
+              id: c.id,
+              bank_name: c.bank_name,
+              credit_limit: String(c.credit_limit),
+              outstanding_balance: String(c.outstanding_balance),
+              interest_rate: c.interest_rate !== null ? String(c.interest_rate) : "",
+            }))
+          );
+        }
+
         if (profile) {
+          const cardsCount =
+            cardsRes.cards.length > 0
+              ? String(cardsRes.cards.length)
+              : profile.credit_cards !== undefined && profile.credit_cards !== null
+                ? String(profile.credit_cards)
+                : "1";
+          const totalLimit =
+            cardsRes.cards.length > 0
+              ? String(cardsRes.cards.reduce((s, c) => s + c.credit_limit, 0))
+              : profile.credit_limit
+                ? String(profile.credit_limit)
+                : "150000";
+          const totalBal =
+            cardsRes.cards.length > 0
+              ? String(cardsRes.cards.reduce((s, c) => s + c.outstanding_balance, 0))
+              : profile.outstanding_balance
+                ? String(profile.outstanding_balance)
+                : "28000";
+
           setData((prev) => ({
             monthlyIncome: profile.monthly_income ? String(profile.monthly_income) : prev.monthlyIncome,
             employment: profile.employment_type || prev.employment,
-            creditCards: profile.credit_cards !== undefined && profile.credit_cards !== null ? String(profile.credit_cards) : prev.creditCards,
-            creditLimit: profile.credit_limit ? String(profile.credit_limit) : prev.creditLimit,
-            outstandingBalance: profile.outstanding_balance ? String(profile.outstanding_balance) : prev.outstandingBalance,
+            creditCards: cardsCount,
+            creditLimit: totalLimit,
+            outstandingBalance: totalBal,
             existingLoans: profile.active_loans || prev.existingLoans,
             missedPayments: profile.missed_payments !== undefined && profile.missed_payments !== null ? String(profile.missed_payments) : prev.missedPayments,
             hardEnquiries: profile.credit_enquiries !== undefined && profile.credit_enquiries !== null ? String(profile.credit_enquiries) : prev.hardEnquiries,
@@ -90,6 +173,51 @@ export default function OnboardingPage() {
 
   function update(field: keyof StepData, value: string) {
     setData((prev) => ({ ...prev, [field]: value }));
+    setError(null);
+  }
+
+  function handleCardCountChange(countStr: string) {
+    const count = Math.max(0, Number(countStr) || 0);
+    update("creditCards", countStr);
+    if (count === 0) {
+      setCardDrafts([]);
+      update("creditLimit", "0");
+      update("outstandingBalance", "0");
+      return;
+    }
+    setCardDrafts((prev) => {
+      const next = [...prev];
+      while (next.length < count) {
+        next.push({ bank_name: "", credit_limit: "", outstanding_balance: "0", interest_rate: "" });
+      }
+      if (next.length > count) {
+        next.length = count;
+      }
+      const totalLim = next.reduce((s, c) => s + (Number(c.credit_limit) || 0), 0);
+      const totalBal = next.reduce((s, c) => s + (Number(c.outstanding_balance) || 0), 0);
+      setData((d) => ({
+        ...d,
+        creditCards: countStr,
+        creditLimit: String(totalLim),
+        outstandingBalance: String(totalBal),
+      }));
+      return next;
+    });
+  }
+
+  function updateCardDraft(index: number, field: keyof CardDraft, value: string) {
+    setCardDrafts((prev) => {
+      const next = prev.map((card, i) => (i === index ? { ...card, [field]: value } : card));
+      const totalLim = next.reduce((s, c) => s + (Number(c.credit_limit) || 0), 0);
+      const totalBal = next.reduce((s, c) => s + (Number(c.outstanding_balance) || 0), 0);
+      setData((d) => ({
+        ...d,
+        creditCards: String(next.length),
+        creditLimit: String(totalLim),
+        outstandingBalance: String(totalBal),
+      }));
+      return next;
+    });
     setError(null);
   }
 
@@ -113,14 +241,51 @@ export default function OnboardingPage() {
         setError("Please select the number of active credit cards.");
         return false;
       }
-      if (Number(data.creditCards) > 0 && (!data.creditLimit || Number(data.creditLimit) <= 0)) {
-        setError("Please enter your combined credit limit across cards.");
-        return false;
+      const numCards = Number(data.creditCards) || 0;
+      if (numCards > 0) {
+        for (let i = 0; i < cardDrafts.length; i++) {
+          const c = cardDrafts[i];
+          if (!c.bank_name.trim()) {
+            setError(`Please enter the bank or card name for Card #${i + 1}.`);
+            return false;
+          }
+          if (!c.credit_limit || Number(c.credit_limit) <= 0) {
+            setError(`Please enter a valid credit limit (> ₹0) for ${c.bank_name.trim()}.`);
+            return false;
+          }
+          if (Number(c.outstanding_balance) < 0 || isNaN(Number(c.outstanding_balance))) {
+            setError(`Outstanding balance for ${c.bank_name.trim()} cannot be negative.`);
+            return false;
+          }
+        }
+        if (!data.creditLimit || Number(data.creditLimit) <= 0) {
+          setError("Please enter your combined credit limit across cards.");
+          return false;
+        }
       }
     } else if (currentStep === 3) {
       if (!data.existingLoans) {
         setError("Please indicate your existing loan status.");
         return false;
+      }
+      // If user started filling out an active loan entry, validate all required loan fields
+      const hasAnyLoanInput =
+        loanDraft.lender_name.trim() !== "" ||
+        loanDraft.emi.trim() !== "" ||
+        loanDraft.due_date.trim() !== "";
+      if (data.existingLoans !== "none" && hasAnyLoanInput) {
+        if (!loanDraft.lender_name.trim()) {
+          setError("Please enter the lender name for your loan.");
+          return false;
+        }
+        if (!loanDraft.emi || Number(loanDraft.emi) <= 0) {
+          setError("Please enter a valid monthly EMI amount (> ₹0).");
+          return false;
+        }
+        if (!loanDraft.due_date) {
+          setError("Please select the next EMI due date.");
+          return false;
+        }
       }
     }
     return true;
@@ -138,22 +303,74 @@ export default function OnboardingPage() {
       return;
     }
 
-    // STEP 3 SUBMISSION -> PROCESS AI ANALYSIS & SAVE REQUIRED DATA
+    // STEP 3 SUBMISSION -> PERSIST CREDIT CARDS, LOANS, PROFILE & ANALYSIS
     setLoading(true);
 
     try {
       const income = Number(data.monthlyIncome) || 0;
-      const limit = Number(data.creditLimit) || 0;
-      const balance = Number(data.outstandingBalance) || 0;
-      const cards = Number(data.creditCards) || 0;
+      const cardsCount = Number(data.creditCards) || 0;
+      const limit =
+        cardsCount > 0 && cardDrafts.length > 0
+          ? cardDrafts.reduce((sum, c) => sum + (Number(c.credit_limit) || 0), 0)
+          : Number(data.creditLimit) || 0;
+      const balance =
+        cardsCount > 0 && cardDrafts.length > 0
+          ? cardDrafts.reduce((sum, c) => sum + (Number(c.outstanding_balance) || 0), 0)
+          : Number(data.outstandingBalance) || 0;
       const missed = Number(data.missedPayments) || 0;
       const enquiries = Number(data.hardEnquiries) || 0;
 
-      // 1. Update user's profile with required data and mark onboarding_completed: true
+      // 1. Sync individual credit cards into public.credit_cards
+      const cardInputs: UpsertCreditCardInput[] =
+        cardsCount > 0
+          ? cardDrafts.map((c) => ({
+              id: c.id,
+              bank_name: c.bank_name.trim(),
+              credit_limit: Number(c.credit_limit),
+              outstanding_balance: Number(c.outstanding_balance || 0),
+              interest_rate: c.interest_rate ? Number(c.interest_rate) : null,
+            }))
+          : [];
+
+      const { error: cardsError } = await syncUserCreditCards(cardInputs);
+      if (cardsError) {
+        setLoading(false);
+        setError(`Failed to save credit cards: ${cardsError}`);
+        return;
+      }
+
+      // 2. Persist loan entry into public.loans if entered
+      const hasLoanEntry =
+        data.existingLoans !== "none" &&
+        loanDraft.lender_name.trim() !== "" &&
+        Number(loanDraft.emi) > 0 &&
+        loanDraft.due_date !== "";
+
+      if (hasLoanEntry) {
+        const { loan: createdLoan, error: loanError } = await addLoan({
+          lender_name: loanDraft.lender_name.trim(),
+          loan_type: loanDraft.loan_type,
+          emi: Number(loanDraft.emi),
+          due_date: loanDraft.due_date,
+          reminder_days_before: 3,
+          principal: loanDraft.principal ? Number(loanDraft.principal) : null,
+          remaining_amount: loanDraft.principal ? Number(loanDraft.principal) : null,
+          interest_rate: loanDraft.interest_rate ? Number(loanDraft.interest_rate) : null,
+          auto_debit: false,
+        });
+
+        if (loanError || !createdLoan) {
+          setLoading(false);
+          setError(`Failed to save loan details: ${loanError || "Database error"}`);
+          return;
+        }
+      }
+
+      // 3. Update user's profile with required data and mark onboarding_completed: true
       const { error: profileError } = await updateProfile({
         monthly_income: income,
         employment_type: data.employment,
-        credit_cards: cards,
+        credit_cards: cardInputs.length,
         credit_limit: limit,
         outstanding_balance: balance,
         active_loans: data.existingLoans,
@@ -163,15 +380,17 @@ export default function OnboardingPage() {
       });
 
       if (profileError) {
-        console.warn("Profile update warning:", profileError);
+        setLoading(false);
+        setError(`Failed to save profile: ${profileError.message}`);
+        return;
       }
 
-      // 2. Run AI Credit Health & Readiness Score Calculation
+      // 4. Run baseline calculation and save to public.financial_analysis
       const result = calculateCreditScore({
         monthlyIncome: income,
         creditLimit: limit,
         outstandingBalance: balance,
-        creditCards: cards,
+        creditCards: cardInputs.length,
         activeLoans: data.existingLoans,
         missedPayments: missed,
         creditEnquiries: enquiries,
@@ -179,8 +398,7 @@ export default function OnboardingPage() {
 
       setAnalysisResult(result);
 
-      // 3. Save calculated analysis into Supabase
-      await saveAnalysis({
+      const { error: analysisError } = await saveAnalysis({
         credit_score: result.score,
         utilization: result.utilization,
         loan_readiness: result.loanReadiness,
@@ -188,7 +406,17 @@ export default function OnboardingPage() {
         recommendations: result.recommendations,
       });
 
-      // Refresh AuthContext profile
+      if (analysisError) {
+        setLoading(false);
+        setError(`Failed to save baseline analysis: ${analysisError.message}`);
+        return;
+      }
+
+      // Mark that dashboard should trigger a fresh LangGraph analysis on arrival
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem("crediwise_force_reanalyze", "1");
+      }
+
       await refreshProfile();
 
       setLoading(false);
@@ -408,62 +636,98 @@ export default function OnboardingPage() {
                   <select
                     id="credit-cards"
                     value={data.creditCards}
-                    onChange={(e) => update("creditCards", e.target.value)}
+                    onChange={(e) => handleCardCountChange(e.target.value)}
                     className="w-full rounded-xl border border-white/[0.08] bg-[#0c0f24] px-4 py-3 text-sm text-white outline-none focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/20 transition-all cursor-pointer"
                   >
                     <option value="0">None (No cards)</option>
                     <option value="1">1 Card</option>
                     <option value="2">2 Cards</option>
                     <option value="3">3 Cards</option>
-                    <option value="4">4 or more Cards</option>
+                    <option value="4">4 Cards</option>
                   </select>
                 </div>
 
-                {/* Combined Limit */}
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="credit-limit"
-                    className="block text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400"
-                  >
-                    Total Combined Credit Limit (₹)
-                  </label>
-                  <div className="relative">
-                    <IndianRupee
-                      size={15}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-                    />
-                    <input
-                      id="credit-limit"
-                      type="number"
-                      value={data.creditLimit}
-                      onChange={(e) => update("creditLimit", e.target.value)}
-                      placeholder="e.g. 150000"
-                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] pl-10 pr-4 py-3 text-sm text-white placeholder:text-zinc-600 outline-none focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/20 transition-all font-mono"
-                    />
+                {/* Individual Credit Card Records (persisted to credit_cards table) */}
+                {Number(data.creditCards) > 0 && (
+                  <div className="space-y-3 max-h-[260px] overflow-y-auto pr-1">
+                    {cardDrafts.map((card, idx) => (
+                      <div
+                        key={card.id || idx}
+                        className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                            Credit Card #{idx + 1}
+                          </span>
+                          <span className="text-[10px] text-zinc-500">
+                            Saved to credit_cards
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            aria-label={`Bank or Card Name ${idx + 1}`}
+                            value={card.bank_name}
+                            onChange={(e) => updateCardDraft(idx, "bank_name", e.target.value)}
+                            placeholder="Bank / Card Name (e.g. HDFC Millennia)"
+                            className="sm:col-span-2 w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60"
+                          />
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-1">
+                              Credit Limit (₹)
+                            </label>
+                            <input
+                              type="number"
+                              value={card.credit_limit}
+                              onChange={(e) => updateCardDraft(idx, "credit_limit", e.target.value)}
+                              placeholder="100000"
+                              className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-1">
+                              Outstanding Balance (₹)
+                            </label>
+                            <input
+                              type="number"
+                              value={card.outstanding_balance}
+                              onChange={(e) => updateCardDraft(idx, "outstanding_balance", e.target.value)}
+                              placeholder="20000"
+                              className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 font-mono"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-zinc-400 mb-1">
+                              Interest Rate % APR (Optional)
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={card.interest_rate}
+                              onChange={(e) => updateCardDraft(idx, "interest_rate", e.target.value)}
+                              placeholder="e.g. 36.0"
+                              className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </div>
+                )}
 
-                {/* Outstanding Balance */}
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="outstanding"
-                    className="block text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400"
-                  >
-                    Current Outstanding Balance (₹)
-                  </label>
-                  <div className="relative">
-                    <IndianRupee
-                      size={15}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-                    />
-                    <input
-                      id="outstanding"
-                      type="number"
-                      value={data.outstandingBalance}
-                      onChange={(e) => update("outstandingBalance", e.target.value)}
-                      placeholder="e.g. 28000"
-                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] pl-10 pr-4 py-3 text-sm text-white placeholder:text-zinc-600 outline-none focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/20 transition-all font-mono"
-                    />
+                {/* Combined Totals Summary */}
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+                    <span className="text-zinc-400 block text-[10px] uppercase">Combined Limit</span>
+                    <span className="text-white font-bold font-mono text-sm">
+                      ₹{(Number(data.creditLimit) || 0).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+                    <span className="text-zinc-400 block text-[10px] uppercase">Total Balance</span>
+                    <span className="text-white font-bold font-mono text-sm">
+                      ₹{(Number(data.outstandingBalance) || 0).toLocaleString("en-IN")}
+                    </span>
                   </div>
                 </div>
 
@@ -532,7 +796,14 @@ export default function OnboardingPage() {
                   <select
                     id="existing-loans"
                     value={data.existingLoans}
-                    onChange={(e) => update("existingLoans", e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      update("existingLoans", val);
+                      setLoanDraft((prev) => ({
+                        ...prev,
+                        loan_type: mapCategoryToLoanType(val),
+                      }));
+                    }}
                     className="w-full rounded-xl border border-white/[0.08] bg-[#0c0f24] px-4 py-3 text-sm text-white outline-none focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/20 transition-all cursor-pointer"
                   >
                     <option value="none">No Active Loans (Clean Slate)</option>
@@ -543,6 +814,87 @@ export default function OnboardingPage() {
                     <option value="Multiple Loans">Multiple Existing Loans</option>
                   </select>
                 </div>
+
+                {/* Inline Loan Record Entry (Persisted to loans table) */}
+                {data.existingLoans !== "none" && (
+                  <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                        {savedLoans.length > 0
+                          ? `${savedLoans.length} Loan(s) Saved — Add Another (Optional)`
+                          : "Add Active Loan Details (Saved to Repayment Planner)"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        aria-label="Loan Lender Name"
+                        value={loanDraft.lender_name}
+                        onChange={(e) =>
+                          setLoanDraft((p) => ({ ...p, lender_name: e.target.value }))
+                        }
+                        placeholder="Lender Name (e.g. SBI Home Loan)"
+                        className="sm:col-span-2 w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60"
+                      />
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-1">
+                          Monthly EMI (₹)
+                        </label>
+                        <input
+                          type="number"
+                          value={loanDraft.emi}
+                          onChange={(e) =>
+                            setLoanDraft((p) => ({ ...p, emi: e.target.value }))
+                          }
+                          placeholder="15000"
+                          className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-1">
+                          Next EMI Due Date
+                        </label>
+                        <input
+                          type="date"
+                          value={loanDraft.due_date}
+                          onChange={(e) =>
+                            setLoanDraft((p) => ({ ...p, due_date: e.target.value }))
+                          }
+                          className="w-full rounded-xl border border-white/[0.08] bg-[#0c0f24] px-3 py-2 text-xs text-white outline-none focus:border-violet-500/60"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-1">
+                          Outstanding Principal (₹, Optional)
+                        </label>
+                        <input
+                          type="number"
+                          value={loanDraft.principal}
+                          onChange={(e) =>
+                            setLoanDraft((p) => ({ ...p, principal: e.target.value }))
+                          }
+                          placeholder="500000"
+                          className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-1">
+                          Interest Rate % (Optional)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={loanDraft.interest_rate}
+                          onChange={(e) =>
+                            setLoanDraft((p) => ({ ...p, interest_rate: e.target.value }))
+                          }
+                          placeholder="10.5"
+                          className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Missed Payments */}
                 <div className="space-y-1.5">

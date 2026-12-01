@@ -1,107 +1,101 @@
-/**
- * Footer
- * Purpose: The main site footer with navigation columns, social links, and legal copy.
- * Features a top gradient border and subtle glassmorphism styling.
- */
-
 import React from "react";
-
-const footerColumns = [
-  {
-    title: "Product",
-    links: [
-      { label: "Features", href: "#features" },
-      { label: "Pricing", href: "#pricing" },
-      { label: "Changelog", href: "#" },
-      { label: "Integrations", href: "#" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "About", href: "#" },
-      { label: "Blog", href: "#" },
-      { label: "Careers", href: "#" },
-      { label: "Contact", href: "#" },
-    ],
-  },
-  {
-    title: "Resources",
-    links: [
-      { label: "Documentation", href: "#" },
-      { label: "API Reference", href: "#" },
-      { label: "Community", href: "#" },
-      { label: "Status", href: "#" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { label: "Privacy", href: "#" },
-      { label: "Terms", href: "#" },
-      { label: "Security", href: "#" },
-    ],
-  },
-];
+import Link from "next/link";
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="relative w-full bg-[#050816] border-t border-white/[0.06] pt-16 pb-8 px-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Top section */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-10 mb-16">
+    <footer className="w-full bg-[#150B20] text-white border-t border-white/[0.08] pt-16 pb-12 px-6 md:px-12 lg:px-20">
+      <div className="max-w-6xl mx-auto">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
           {/* Brand */}
-          <div className="col-span-2 md:col-span-1">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center text-white font-bold text-sm">
+          <div className="md:col-span-2">
+            <div className="flex items-center gap-2.5 mb-4">
+              <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center text-white font-bold text-sm">
                 C
               </div>
-              <span className="text-lg font-semibold text-white tracking-tight">
-                CrediWise AI
+              <span className="text-lg font-bold text-white tracking-tight">
+                CrediWise <span className="text-violet-400">AI</span>
               </span>
             </div>
-            <p className="text-sm text-zinc-500 leading-relaxed max-w-xs">
-              AI-powered financial intelligence for the next generation.
+            <p className="text-sm text-[#B8A9CC] leading-relaxed max-w-sm mb-4">
+              AI-driven credit intelligence, financial roadmap generation, and loan readiness insights
+              designed to help individuals make confident, informed financial decisions.
+            </p>
+            <p className="text-xs text-[#8A799E] leading-relaxed max-w-md">
+              Disclaimer: CrediWise estimates credit health based on user-provided profile data.
+              CrediWise is not a credit bureau and does not pull official bureau reports.
             </p>
           </div>
 
-          {/* Link columns */}
-          {footerColumns.map((column) => (
-            <div key={column.title}>
-              <h4 className="text-sm font-medium text-zinc-300 mb-4">
-                {column.title}
-              </h4>
-              <ul className="space-y-3">
-                {column.links.map((link) => (
-                  <li key={link.label}>
-                    <a
-                      href={link.href}
-                      className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors duration-200"
-                    >
-                      {link.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          {/* Product links */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-violet-300 mb-4">
+              Platform
+            </h4>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <a href="#features" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Core Features
+                </a>
+              </li>
+              <li>
+                <a href="#how-it-works" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  How It Works
+                </a>
+              </li>
+              <li>
+                <a href="#problem" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Why CrediWise
+                </a>
+              </li>
+              <li>
+                <a href="#security" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Trust & Security
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          {/* Quick Access */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-violet-300 mb-4">
+              Account
+            </h4>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <Link href="/signup" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Create Account
+                </Link>
+              </li>
+              <li>
+                <Link href="/login" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Member Login
+                </Link>
+              </li>
+              <li>
+                <Link href="/dashboard" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Financial Dashboard
+                </Link>
+              </li>
+              <li>
+                <Link href="/onboarding" className="text-[#B8A9CC] hover:text-white transition-colors">
+                  Update Financial Profile
+                </Link>
+              </li>
+            </ul>
+          </div>
         </div>
 
         {/* Bottom bar */}
-        <div className="border-t border-white/[0.06] pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-xs text-zinc-600">
+        <div className="border-t border-white/[0.08] pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#8A799E]">
+          <p>
             &copy; {new Date().getFullYear()} CrediWise AI. All rights reserved.
           </p>
           <div className="flex items-center gap-6">
-            <a href="#" className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors">
-              Twitter
-            </a>
-            <a href="#" className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors">
-              GitHub
-            </a>
-            <a href="#" className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors">
-              Discord
-            </a>
+            <span className="flex items-center gap-1.5 text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Human-in-the-Loop Safe
+            </span>
+            <span>256-Bit SSL Encrypted</span>
           </div>
         </div>
       </div>

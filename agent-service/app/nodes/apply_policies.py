@@ -65,10 +65,14 @@ def node_apply_policies(state: AgentState) -> Dict[str, Any]:
             )
             continue
 
-        pending: PendingAction = {
+        pending: Dict[str, Any] = {
             "action_id": action_id,
             "action_type": action_type,
+            "title": suggestion.get("title") or description,
             "description": description,
+            "classification": suggestion.get("classification") or ("financial_recommendation" if "recommendation" in action_type else "application_action"),
+            "is_blocked": bool(suggestion.get("is_blocked")),
+            "missing_requirement": suggestion.get("missing_requirement"),
             "payload": payload,
             "status": ActionStatus.PENDING,
             "requested_at": datetime.now(timezone.utc).isoformat(),

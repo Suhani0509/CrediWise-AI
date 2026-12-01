@@ -8,6 +8,7 @@ No secrets or PII are logged.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -19,6 +20,17 @@ from config import settings
 logger = logging.getLogger("data_access")
 
 _client: Optional[Client] = None
+
+
+def _is_valid_uuid(value: Any) -> bool:
+    """Returns True only if `value` is a syntactically valid UUID string."""
+    if not value or not isinstance(value, str):
+        return False
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 def get_supabase_client() -> Optional[Client]:
@@ -86,7 +98,19 @@ def fetch_profile(user_id: str) -> Optional[ProfileData]:
 
 
 def save_financial_analysis(user_id: str, data: Dict[str, Any]) -> bool:
-    """Upserts the analysis result row in `public.financial_analysis`."""
+    """Persists the latest analysis snapshot in `public.financial_analysis`.
+
+    Matches the live table columns:
+      user_id, credit_health (numeric), predicted_score (numeric),
+      loan_readiness (numeric), analysis (jsonb).
+    Updates the existing row for `user_id` if present so repeat analysis succeeds.
+    """
+    if not _is_valid_uuid(user_id):
+        if settings.PYTHON_ENV != "development":
+            raise ValueError("Invalid user_id: UUID required for financial_analysis persistence.")
+        logger.warning("Skipping financial_analysis DB write for non-UUID user_id: %s", user_id)
+        return False
+
     client = get_supabase_client()
     if not client:
         return False
@@ -94,20 +118,49 @@ def save_financial_analysis(user_id: str, data: Dict[str, Any]) -> bool:
     try:
         payload: Dict[str, Any] = {
             "user_id": user_id,
-            "credit_score": data.get("credit_score"),
-            "utilization": data.get("utilization"),
-            "loan_readiness": data.get("loan_readiness"),
-            "health": data.get("health"),
-            "recommendations": data.get("recommendations", []),
+            "credit_health": float(data.get("credit_health") or 0.0),
+            "predicted_score": float(data.get("credit_score") or 300),
+            "loan_readiness": float(data.get("loan_readiness") or 0.0),
+            "analysis": {
+                "health": data.get("health", "Unknown"),
+                "utilization": float(data.get("utilization") or 0.0),
+                "recommendations": data.get("recommendations", []),
+                "recommendations_source": data.get("recommendations_source", "deterministic_fallback"),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
         }
-        client.table("financial_analysis").upsert(payload).execute()
+        existing = (
+            client.table("financial_analysis")
+            .select("id")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if existing.data:
+            row_id = existing.data[0]["id"]
+            resp = client.table("financial_analysis").update(payload).eq("id", row_id).eq("user_id", user_id).execute()
+        else:
+            resp = client.table("financial_analysis").insert(payload).execute()
+        if hasattr(resp, "data") and resp.data is not None and len(resp.data) == 0:
+            logger.error("financial_analysis persistence returned empty data for user %s", user_id)
+            return False
         return True
     except Exception as exc:
         logger.error("Error saving financial analysis: %s", exc)
         return False
 
 
+import json
 _session_store: Dict[str, Dict[str, Any]] = {}
+
+
+def _json_safe(obj: Any) -> Any:
+    """Recursively converts Pydantic models and non-serializable objects to raw JSON types."""
+    try:
+        return json.loads(json.dumps(obj, default=str))
+    except Exception:
+        return str(obj)
 
 
 def save_agent_session(
@@ -123,8 +176,8 @@ def save_agent_session(
     payload = {
         "thread_id": thread_id,
         "user_id": user_id,
-        "checkpoint": checkpoint,
-        "metadata": metadata or {},
+        "checkpoint": _json_safe(checkpoint),
+        "metadata": _json_safe(metadata or {}),
         "status": status,
         "created_at": existing.get("created_at", now_iso),
         "updated_at": now_iso,
@@ -135,12 +188,58 @@ def save_agent_session(
     if not client:
         return True
 
+    if not _is_valid_uuid(user_id):
+        if settings.PYTHON_ENV != "development":
+            raise ValueError("Invalid user_id: UUID required for database session persistence.")
+        logger.warning("Skipping agent_sessions DB upsert for non-UUID user_id: %s", user_id)
+        return False
+
     try:
         client.table("agent_sessions").upsert(payload).execute()
         return True
     except Exception as exc:
         logger.error("Error saving agent session: %s", exc)
         return False
+
+
+def fetch_credit_cards_for_user(user_id: str) -> List[Dict[str, Any]]:
+    """Fetches all registered credit cards for `user_id` from `public.credit_cards`."""
+    client = get_supabase_client()
+    if not client:
+        return []
+
+    try:
+        resp = (
+            client.table("credit_cards")
+            .select("*")
+            .eq("user_id", user_id)
+            .order("created_at", desc=False)
+            .execute()
+        )
+        return resp.data or []
+    except Exception as exc:
+        logger.error("Error fetching user credit cards from DB: %s", exc)
+        return []
+
+
+def fetch_loans_for_user(user_id: str) -> List[Dict[str, Any]]:
+    """Fetches all registered loans for `user_id` from `public.loans`."""
+    client = get_supabase_client()
+    if not client:
+        return []
+
+    try:
+        resp = (
+            client.table("loans")
+            .select("*")
+            .eq("user_id", user_id)
+            .order("due_date", desc=False)
+            .execute()
+        )
+        return resp.data or []
+    except Exception as exc:
+        logger.error("Error fetching user loans from DB: %s", exc)
+        return []
 
 
 def fetch_agent_session(thread_id: str) -> Optional[Dict[str, Any]]:
@@ -184,3 +283,28 @@ def fetch_pending_sessions_for_user(user_id: str) -> List[Dict[str, Any]]:
         s for s in _session_store.values()
         if s.get("user_id") == user_id and s.get("status") == "awaiting_approval"
     ]
+
+
+def fetch_latest_session_for_user(user_id: str) -> Optional[Dict[str, Any]]:
+    """Retrieves the most recent session row for `user_id` from `public.agent_sessions`."""
+    client = get_supabase_client()
+    if client:
+        try:
+            resp = (
+                client.table("agent_sessions")
+                .select("*")
+                .eq("user_id", user_id)
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if resp.data:
+                return resp.data[0]
+        except Exception as exc:
+            logger.error("Error fetching latest session from DB: %s", exc)
+
+    matching = [s for s in _session_store.values() if s.get("user_id") == user_id]
+    if matching:
+        matching.sort(key=lambda s: s.get("created_at", ""), reverse=True)
+        return matching[0]
+    return None

@@ -111,19 +111,19 @@ export const navbarLinks: NavbarLink[] = [
     href: "#features",
   },
   {
-    id: "nav-showcase",
-    title: "Showcase",
-    href: "#showcase",
+    id: "nav-how-it-works",
+    title: "How It Works",
+    href: "#how-it-works",
   },
   {
-    id: "nav-pricing",
-    title: "Pricing",
-    href: "#pricing",
+    id: "nav-problem",
+    title: "Why CrediWise",
+    href: "#problem",
   },
   {
-    id: "nav-docs",
-    title: "Docs",
-    href: "#docs",
+    id: "nav-security",
+    title: "Trust & Security",
+    href: "#security",
   },
 ];
 
